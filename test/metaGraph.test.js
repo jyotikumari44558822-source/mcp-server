@@ -30,6 +30,8 @@ test('adapter allowlist is narrow and rejects unsupported actions without networ
   assert.equal(isMetaGraphAction('facebook_get_page_posts'), true);
   assert.equal(isMetaGraphAction('facebook_get_album_items'), true);
   assert.equal(isMetaGraphAction('facebook_get_post_id'), true);
+  assert.equal(isMetaGraphAction('facebook_ads_search'), true);
+  assert.equal(isMetaGraphAction('facebook_ads_keywords'), true);
   assert.equal(isMetaGraphAction('instagram_get_user_id'), true);
   assert.equal(isMetaGraphAction('facebook_search_people'), false);
   await assert.rejects(
@@ -42,6 +44,20 @@ test('local URL resolvers parse Facebook post IDs and Instagram shortcodes witho
   assert.deepEqual(await callMetaGraph('facebook_get_post_id', { link: 'https://www.facebook.com/example/posts/123456789' }), { id: '123456789', source: 'url_parser' });
   assert.deepEqual(await callMetaGraph('instagram_get_post_id', { link: 'https://www.instagram.com/p/AbC123_xY/' }), { shortcode: 'AbC123_xY', note: 'Instagram shortcode is not the numeric media ID required by the Graph API.', source: 'url_parser' });
   assert.equal((await callMetaGraph('instagram_get_user_id', { link: 'https://www.instagram.com/example_user/' })).username, 'example_user');
+});
+
+test('Ad Library adapter requires its own token and validates query inputs', async () => {
+  const before = process.env.META_AD_LIBRARY_ACCESS_TOKEN;
+  delete process.env.META_AD_LIBRARY_ACCESS_TOKEN;
+  try {
+    await assert.rejects(callMetaGraph('facebook_ads_search', { query: 'shoes', country: 'IN' }), /missing META_AD_LIBRARY_ACCESS_TOKEN/);
+    process.env.META_AD_LIBRARY_ACCESS_TOKEN = 'test-token';
+    await assert.rejects(callMetaGraph('facebook_ads_search', { query: 'x'.repeat(101), country: 'IN' }), /100 characters or fewer/);
+    await assert.rejects(callMetaGraph('facebook_ads_search', { query: 'shoes', country: 'India' }), /ISO country code or ALL/);
+  } finally {
+    if (before === undefined) delete process.env.META_AD_LIBRARY_ACCESS_TOKEN;
+    else process.env.META_AD_LIBRARY_ACCESS_TOKEN = before;
+  }
 });
 
 test('Facebook page ID action requires an explicitly configured page', async () => {
