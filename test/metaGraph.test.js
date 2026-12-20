@@ -35,6 +35,7 @@ test('adapter allowlist is narrow and rejects unsupported actions without networ
   assert.equal(isMetaGraphAction('facebook_ads_page_details'), true);
   assert.equal(isMetaGraphAction('facebook_ads_archive_details'), true);
   assert.equal(isMetaGraphAction('facebook_ads_countries'), true);
+  assert.equal(isMetaGraphAction('facebook_download_media'), true);
   assert.equal(isMetaGraphAction('facebook_marketplace_city_coordinates'), true);
   assert.equal(isMetaGraphAction('instagram_get_user_id'), true);
   assert.equal(isMetaGraphAction('facebook_search_people'), false);
@@ -112,5 +113,17 @@ test('Ads Library archive detail validates numeric archive IDs before network ac
   await assert.rejects(
     callMetaGraph('facebook_ads_archive_details', { ad_archive_id: 'not-an-id' }),
     /numeric Meta Ad Library archive ID/,
+  );
+});
+
+
+test('Facebook media resolver rejects non-Facebook URLs before invoking yt-dlp', async () => {
+  await assert.rejects(
+    callMetaGraph('facebook_download_media', { url: 'https://example.com/video.mp4' }),
+    /Only facebook.com and fb.watch URLs are accepted/,
+  );
+  await assert.rejects(
+    callMetaGraph('facebook_download_media', { url: 'file:///etc/passwd' }),
+    /Only HTTP\(S\) Facebook media URLs are accepted/,
   );
 });
