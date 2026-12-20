@@ -52,20 +52,20 @@ function facebookObjectId(args = {}, field = 'link') {
   if (!raw) throw new Error(`Provide ${field} or a numeric object ID.`);
   let url;
   try { url = new URL(raw); } catch { throw new Error('The supplied Facebook link is not a valid URL.'); }
-  if (!/(^|\\.)facebook\\.com$/i.test(url.hostname)) throw new Error('Only facebook.com URLs are accepted.');
+  if (!/(^|\.)facebook\.com$/i.test(url.hostname)) throw new Error('Only facebook.com URLs are accepted.');
   const queryId = url.searchParams.get('story_fbid');
   const owner = url.searchParams.get('id');
   if (queryId && owner) return `${owner}_${queryId}`;
   const patterns = [
-    /\\/(?:posts|videos|reel|reels)\\/(\\d+)/i,
-    /\\/(?:photo|permalink)\\/(?:\\?fbid=)?(\\d+)/i,
+    /\/(?:posts|videos|reel|reels)\/(\d+)/i,
+    /\/(?:photo|permalink)\/(?:\?fbid=)?(\d+)/i,
   ];
   for (const pattern of patterns) {
     const match = url.pathname.match(pattern);
     if (match) return match[1];
   }
   const fbid = url.searchParams.get('fbid');
-  if (fbid && /^\\d+$/.test(fbid)) return fbid;
+  if (fbid && /^\d+$/.test(fbid)) return fbid;
   throw new Error('Could not reliably extract a numeric Facebook object ID from this URL.');
 }
 
@@ -74,14 +74,14 @@ function instagramShortcode(args = {}, field = 'link') {
   if (!raw) throw new Error(`Provide ${field}.`);
   let url;
   try { url = new URL(raw); } catch { throw new Error('The supplied Instagram link is not a valid URL.'); }
-  if (!/(^|\\.)instagram\\.com$/i.test(url.hostname)) throw new Error('Only instagram.com URLs are accepted.');
-  const match = url.pathname.match(/\\/(?:p|reel|reels|tv)\\/([A-Za-z0-9_-]+)/i);
+  if (!/(^|\.)instagram\.com$/i.test(url.hostname)) throw new Error('Only instagram.com URLs are accepted.');
+  const match = url.pathname.match(/\/(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/i);
   if (!match) throw new Error('Could not extract an Instagram shortcode from this URL.');
   return match[1];
 }
 
 async function graphRequest(base, path, token, params = {}) {
-  const url = new URL(`${base}/${path.replace(/^\\/+/, '')}`);
+  const url = new URL(`${base}/${path.replace(/^\/+/, '')}`);
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, String(value));
   }
@@ -120,7 +120,7 @@ export async function callMetaGraph(action, args = {}) {
       if (!raw) throw new Error('Provide link.');
       let url;
       try { url = new URL(raw); } catch { throw new Error('The supplied Instagram link is not a valid URL.'); }
-      if (!/(^|\\.)instagram\\.com$/i.test(url.hostname)) throw new Error('Only instagram.com URLs are accepted.');
+      if (!/(^|\.)instagram\.com$/i.test(url.hostname)) throw new Error('Only instagram.com URLs are accepted.');
       const username = url.pathname.split('/').filter(Boolean)[0];
       if (!username) throw new Error('Could not extract an Instagram username.');
       return { username, note: 'A username is not a numeric Instagram Graph API user ID. Use an authorized Professional account connection for Graph API data.', source: 'url_parser' };
@@ -171,7 +171,7 @@ export async function callMetaGraph(action, args = {}) {
     }
     if (action === 'facebook_get_video_details') {
       const id = args.video_id;
-      if (!id || !/^\\d+$/.test(String(id))) throw new Error('video_id must be a numeric Facebook video ID.');
+      if (!id || !/^\d+$/.test(String(id))) throw new Error('video_id must be a numeric Facebook video ID.');
       return graphRequest(GRAPH_BASE, id, token, { fields: 'id,title,description,created_time,permalink_url,picture,length,views,from,comments.summary(true),likes.summary(true)' });
     }
     if (action === 'facebook_get_post_attachments') {
