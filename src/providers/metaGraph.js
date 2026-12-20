@@ -3,15 +3,19 @@ const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
 const IG_GRAPH_BASE = `https://graph.instagram.com/${GRAPH_VERSION}`;
 
 const PAGE_ACTIONS = new Set([
-  'facebook_get_page_id',
-  'facebook_get_page_details',
-  'facebook_get_page_posts',
-  'facebook_get_page_videos',
-  'facebook_get_page_reels',
+  'facebook_get_page_id', 'facebook_get_page_details', 'facebook_get_page_posts',
+  'facebook_get_page_videos', 'facebook_get_page_reels', 'facebook_get_page_albums',
+]);
+const POST_ACTIONS = new Set([
+  'facebook_get_post_details', 'facebook_get_post_details_extended',
+  'facebook_get_post_attachments', 'facebook_get_video_details',
+  'facebook_get_post_comments',
+]);
+const LOCAL_ACTIONS = new Set([
+  'facebook_get_post_id', 'instagram_get_user_id', 'instagram_get_post_id',
 ]);
 const IG_ACTIONS = new Set([
-  'instagram_get_profile_details',
-  'instagram_get_profile_posts',
+  'instagram_get_profile_details', 'instagram_get_profile_posts',
   'instagram_get_profile_reels',
 ]);
 
@@ -19,6 +23,7 @@ export function metaGraphCapabilities() {
   return {
     facebookPages: Boolean(process.env.META_PAGE_ID && process.env.META_PAGE_ACCESS_TOKEN),
     instagramProfessional: Boolean(process.env.META_IG_USER_ID && (process.env.META_IG_ACCESS_TOKEN || process.env.META_PAGE_ACCESS_TOKEN)),
+    localUrlResolvers: true,
     graphVersion: GRAPH_VERSION,
   };
 }
@@ -31,7 +36,7 @@ function requiredEnv(name) {
 
 function pageIdFromArgs(args = {}) {
   const configured = process.env.META_PAGE_ID;
-  const supplied = args.profile_id;
+  const supplied = args.profile_id || args.page_id;
   if (supplied && configured && supplied !== configured) {
     throw new Error('This Meta Graph connection is configured for a different Page ID.');
   }
@@ -39,8 +44,43 @@ function pageIdFromArgs(args = {}) {
   return requiredEnv('META_PAGE_ID');
 }
 
+function facebookObjectId(args = {}, field = 'link') {
+  const direct = args.post_id || args.video_id;
+  if (direct && /^\d+(?:_\d+)?$/.test(String(direct))) return String(direct);
+  const raw = args[field];
+  if (!raw) throw new Error(`Provide ${field} or a numeric object ID.`);
+  let url;
+  try { url = new URL(raw); } catch { throw new Error('The supplied Facebook link is not a valid URL.'); }
+  if (!/(^|\\.)facebook\\.com$/i.test(url.hostname)) throw new Error('Only facebook.com URLs are accepted.');
+  const queryId = url.searchParams.get('story_fbid');
+  const owner = url.searchParams.get('id');
+  if (queryId && owner) return `${owner}_${queryId}`;
+  const patterns = [
+    /\\/(?:posts|videos|reel|reels)\\/(\\d+)/i,
+    /\\/(?:photo|permalink)\\/(?:\\?fbid=)?(\\d+)/i,
+  ];
+  for (const pattern of patterns) {
+    const match = url.pathname.match(pattern);
+    if (match) return match[1];
+  }
+  const fbid = url.searchParams.get('fbid');
+  if (fbid && /^\\d+$/.test(fbid)) return fbid;
+  throw new Error('Could not reliably extract a numeric Facebook object ID from this URL.');
+}
+
+function instagramShortcode(args = {}, field = 'link') {
+  const raw = args[field];
+  if (!raw) throw new Error(`Provide ${field}.`);
+  let url;
+  try { url = new URL(raw); } catch { throw new Error('The supplied Instagram link is not a valid URL.'); }
+  if (!/(^|\\.)instagram\\.com$/i.test(url.hostname)) throw new Error('Only instagram.com URLs are accepted.');
+  const match = url.pathname.match(/\\/(?:p|reel|reels|tv)\\/([A-Za-z0-9_-]+)/i);
+  if (!match) throw new Error('Could not extract an Instagram shortcode from this URL.');
+  return match[1];
+}
+
 async function graphRequest(base, path, token, params = {}) {
-  const url = new URL(`${base}/${path.replace(/^\/+/, '')}`);
+  const url = new URL(`${base}/${path.replace(/^\\/+/, '')}`);
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, String(value));
   }
@@ -59,74 +99,107 @@ async function graphRequest(base, path, token, params = {}) {
 }
 
 function pageArgs(args = {}) {
-  return {
-    limit: Math.min(100, Math.max(1, Number(args.limit) || 25)),
-    after: args.end_cursor || undefined,
-  };
+  return { limit: Math.min(100, Math.max(1, Number(args.limit) || 25)), after: args.end_cursor || undefined };
 }
 
+function pageToken() { return requiredEnv('META_PAGE_ACCESS_TOKEN'); }
+function igToken() { return process.env.META_IG_ACCESS_TOKEN || pageToken(); }
+
 /**
- * A deliberately narrow official-API adapter. It never falls back to scraping.
- * Returns the Graph API's native JSON response under the existing MCP result
- * envelope; unsupported legacy actions fail explicitly.
+ * Independent adapter using local URL parsing and the authorized official Meta
+ * Graph API. It deliberately does not scrape logged-in sessions or bypass
+ * Meta permissions. Native Graph fields are not guaranteed to match the old
+ * third-party scraper's response field-for-field.
  */
 export async function callMetaGraph(action, args = {}) {
+  if (LOCAL_ACTIONS.has(action)) {
+    if (action === 'facebook_get_post_id') return { id: facebookObjectId(args), source: 'url_parser' };
+    if (action === 'instagram_get_user_id') {
+      const raw = args.link;
+      if (!raw) throw new Error('Provide link.');
+      let url;
+      try { url = new URL(raw); } catch { throw new Error('The supplied Instagram link is not a valid URL.'); }
+      if (!/(^|\\.)instagram\\.com$/i.test(url.hostname)) throw new Error('Only instagram.com URLs are accepted.');
+      const username = url.pathname.split('/').filter(Boolean)[0];
+      if (!username) throw new Error('Could not extract an Instagram username.');
+      return { username, note: 'A username is not a numeric Instagram Graph API user ID. Use an authorized Professional account connection for Graph API data.', source: 'url_parser' };
+    }
+    if (action === 'instagram_get_post_id') {
+      const shortcode = instagramShortcode(args);
+      return { shortcode, note: 'Instagram shortcode is not the numeric media ID required by the Graph API.', source: 'url_parser' };
+    }
+  }
+
   if (PAGE_ACTIONS.has(action)) {
     const pageId = pageIdFromArgs(args);
-    const token = requiredEnv('META_PAGE_ACCESS_TOKEN');
-    if (action === 'facebook_get_page_id') {
-      return { id: pageId, source: 'meta_graph_api' };
-    }
+    const token = pageToken();
+    if (action === 'facebook_get_page_id') return { id: pageId, source: 'meta_graph_api' };
     if (action === 'facebook_get_page_details') {
-      return graphRequest(GRAPH_BASE, pageId, token, {
-        fields: 'id,name,username,about,category,category_list,fan_count,followers_count,link,website,phone,emails,location',
-      });
+      return graphRequest(GRAPH_BASE, pageId, token, { fields: 'id,name,username,about,category,category_list,fan_count,followers_count,link,website,phone,emails,location' });
     }
     if (action === 'facebook_get_page_posts') {
       return graphRequest(GRAPH_BASE, `${pageId}/published_posts`, token, {
-        ...pageArgs(args),
-        fields: 'id,message,created_time,permalink_url,attachments,shares,likes.summary(true),comments.summary(true)',
-        since: args.after_time,
-        until: args.before_time,
+        ...pageArgs(args), fields: 'id,message,created_time,permalink_url,attachments,shares,likes.summary(true),comments.summary(true)',
+        since: args.after_time, until: args.before_time,
       });
     }
     if (action === 'facebook_get_page_videos') {
       return graphRequest(GRAPH_BASE, `${pageId}/videos`, token, {
-        ...pageArgs(args),
-        fields: 'id,title,description,created_time,length,permalink_url,picture,views',
+        ...pageArgs(args), fields: 'id,title,description,created_time,length,permalink_url,picture,views',
       });
     }
     if (action === 'facebook_get_page_reels') {
       return graphRequest(GRAPH_BASE, `${pageId}/video_reels`, token, {
-        ...pageArgs(args),
-        fields: 'id,title,description,created_time,length,permalink_url,thumbnail_url',
+        ...pageArgs(args), fields: 'id,title,description,created_time,length,permalink_url,thumbnail_url',
       });
     }
+    if (action === 'facebook_get_page_albums') {
+      return graphRequest(GRAPH_BASE, `${pageId}/albums`, token, {
+        ...pageArgs(args), fields: 'id,name,count,created_time,link,cover_photo',
+      });
+    }
+  }
+
+  if (POST_ACTIONS.has(action)) {
+    const token = pageToken();
+    if (action === 'facebook_get_video_details') {
+      const id = args.video_id;
+      if (!id || !/^\\d+$/.test(String(id))) throw new Error('video_id must be a numeric Facebook video ID.');
+      return graphRequest(GRAPH_BASE, id, token, { fields: 'id,title,description,created_time,permalink_url,picture,length,views,from,comments.summary(true),likes.summary(true)' });
+    }
+    if (action === 'facebook_get_post_attachments') {
+      const id = args.post_id;
+      if (!id) throw new Error('post_id is required.');
+      return graphRequest(GRAPH_BASE, id, token, { fields: 'id,attachments{media,type,target,url,subattachments}' });
+    }
+    const id = facebookObjectId(args);
+    if (action === 'facebook_get_post_comments') {
+      return graphRequest(GRAPH_BASE, `${id}/comments`, token, {
+        ...pageArgs(args), limit: Math.min(100, Math.max(1, Number(args.limit) || 10)),
+        fields: 'id,message,created_time,from,like_count,comment_count',
+      });
+    }
+    return graphRequest(GRAPH_BASE, id, token, {
+      fields: 'id,message,created_time,permalink_url,from,attachments,shares,likes.summary(true),comments.summary(true)',
+    });
   }
 
   if (IG_ACTIONS.has(action)) {
     const igId = requiredEnv('META_IG_USER_ID');
-    const token = process.env.META_IG_ACCESS_TOKEN || requiredEnv('META_PAGE_ACCESS_TOKEN');
+    const token = igToken();
     if (action === 'instagram_get_profile_details') {
-      return graphRequest(IG_GRAPH_BASE, igId, token, {
-        fields: 'id,username,name,biography,website,followers_count,follows_count,media_count,profile_picture_url',
-      });
+      return graphRequest(IG_GRAPH_BASE, igId, token, { fields: 'id,username,name,biography,website,followers_count,follows_count,media_count,profile_picture_url' });
     }
-    if (action === 'instagram_get_profile_posts' || action === 'instagram_get_profile_reels') {
-      const fields = 'id,caption,media_type,media_url,permalink,thumbnail_url,timestamp,like_count,comments_count';
-      const payload = await graphRequest(IG_GRAPH_BASE, `${igId}/media`, token, {
-        ...pageArgs(args), fields,
-      });
-      if (action === 'instagram_get_profile_reels') {
-        payload.data = (payload.data || []).filter((item) => item.media_type === 'VIDEO');
-      }
-      return payload;
-    }
+    const payload = await graphRequest(IG_GRAPH_BASE, `${igId}/media`, token, {
+      ...pageArgs(args), fields: 'id,caption,media_type,media_url,permalink,thumbnail_url,timestamp,like_count,comments_count',
+    });
+    if (action === 'instagram_get_profile_reels') payload.data = (payload.data || []).filter((item) => item.media_type === 'VIDEO');
+    return payload;
   }
 
-  throw new Error(`This action is not supported by the official Meta Graph adapter yet: ${action}. No scraper fallback is enabled.`);
+  throw new Error(`This action is not supported by the configured official Meta adapter: ${action}. No scraper fallback is enabled.`);
 }
 
 export function isMetaGraphAction(action) {
-  return PAGE_ACTIONS.has(action) || IG_ACTIONS.has(action);
+  return PAGE_ACTIONS.has(action) || POST_ACTIONS.has(action) || LOCAL_ACTIONS.has(action) || IG_ACTIONS.has(action);
 }
