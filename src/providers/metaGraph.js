@@ -14,6 +14,7 @@ const POST_ACTIONS = new Set([
 ]);
 const AD_LIBRARY_ACTIONS = new Set(['facebook_ads_search', 'facebook_ads_keywords']);
 const GEOCODING_ACTIONS = new Set(['facebook_marketplace_city_coordinates']);
+let lastGeocodingRequestAt = 0;
 const LOCAL_ACTIONS = new Set([
   'facebook_get_post_id', 'instagram_get_user_id', 'instagram_get_post_id',
 ]);
@@ -146,6 +147,9 @@ export async function callMetaGraph(action, args = {}) {
   if (GEOCODING_ACTIONS.has(action)) {
     const city = String(args.city || '').trim();
     if (!city) throw new Error('city is required.');
+    const now = Date.now();
+    if (now - lastGeocodingRequestAt < 1000) throw new Error('OpenStreetMap Nominatim rate limit: wait at least one second between geocoding requests.');
+    lastGeocodingRequestAt = now;
     const query = [city, args.country].filter(Boolean).join(', ');
     const url = new URL('https://nominatim.openstreetmap.org/search');
     url.searchParams.set('q', query);
