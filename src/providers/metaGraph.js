@@ -173,13 +173,14 @@ export async function callMetaGraph(action, args = {}) {
   if (LOCAL_ACTIONS.has(action)) {
     if (action === 'facebook_get_post_id') return { id: facebookObjectId(args), source: 'url_parser' };
     if (action === 'instagram_get_user_id') {
-      const raw = args.link;
-      if (!raw) throw new Error('Provide link.');
-      let url;
-      try { url = new URL(raw); } catch { throw new Error('The supplied Instagram link is not a valid URL.'); }
-      if (!/(^|\.)instagram\.com$/i.test(url.hostname)) throw new Error('Only instagram.com URLs are accepted.');
-      const username = url.pathname.split('/').filter(Boolean)[0];
-      if (!username) throw new Error('Could not extract an Instagram username.');
+      let username = String(args.username || '').trim().replace(/^@/, '');
+      if (!username && args.link) {
+        let url;
+        try { url = new URL(args.link); } catch { throw new Error('The supplied Instagram link is not a valid URL.'); }
+        if (!/(^|\.)instagram\.com$/i.test(url.hostname)) throw new Error('Only instagram.com URLs are accepted.');
+        username = url.pathname.split('/').filter(Boolean)[0] || '';
+      }
+      if (!username || !/^[A-Za-z0-9._]+$/.test(username)) throw new Error('Provide a valid Instagram username or profile link.');
       return { username, note: 'A username is not a numeric Instagram Graph API user ID. Use an authorized Professional account connection for Graph API data.', source: 'url_parser' };
     }
     if (action === 'instagram_get_post_id') {
