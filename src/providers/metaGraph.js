@@ -12,6 +12,7 @@ const POST_ACTIONS = new Set([
   'facebook_get_post_attachments', 'facebook_get_video_details',
   'facebook_get_post_comments',
 ]);
+const AD_LIBRARY_ACTIONS = new Set(['facebook_ads_search', 'facebook_ads_keywords']);
 const LOCAL_ACTIONS = new Set([
   'facebook_get_post_id', 'instagram_get_user_id', 'instagram_get_post_id',
 ]);
@@ -104,6 +105,34 @@ function pageArgs(args = {}) {
 }
 
 function pageToken() { return requiredEnv('META_PAGE_ACCESS_TOKEN'); }
+function adLibraryToken() { return requiredEnv('META_AD_LIBRARY_ACCESS_TOKEN'); }
+
+async function adLibraryRequest(args = {}) {
+  const country = String(args.country || 'ALL').toUpperCase();
+  if (!/^[A-Z]{2,3}$/.test(country)) throw new Error('country must be an ISO country code or ALL.');
+  const query = String(args.query || '').trim();
+  const pageId = String(args.ad_page_id || args.page_id || '').trim();
+  if (!query && !pageId) throw new Error('Provide query or ad_page_id.');
+  if (query.length > 100) throw new Error('Ad Library search query must be 100 characters or fewer.');
+  const url = new URL(`${GRAPH_BASE}/ads_archive`);
+  url.searchParams.set('ad_reached_countries', JSON.stringify([country]));
+  url.searchParams.set('ad_type', 'ALL');
+  url.searchParams.set('ad_active_status', String(args.activeStatus || 'ACTIVE').toUpperCase());
+  url.searchParams.set('fields', 'id,page_id,page_name,ad_creative_bodies,ad_creative_link_titles,ad_delivery_start_time,ad_delivery_stop_time,ad_snapshot_url,publisher_platforms');
+  url.searchParams.set('limit', String(Math.min(100, Math.max(1, Number(args.limit) || 25))));
+  if (query) url.searchParams.set('search_terms', query);
+  if (pageId) url.searchParams.set('search_page_ids', pageId);
+  if (args.after_time) url.searchParams.set('ad_delivery_date_min', args.after_time);
+  if (args.before_time) url.searchParams.set('ad_delivery_date_max', args.before_time);
+  if (args.end_cursor) url.searchParams.set('after', args.end_cursor);
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${adLibraryToken()}`, Accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload.error) {
+    const error = payload.error || {};
+    throw new Error(`${error.message || `Meta Ad Library API returned HTTP ${response.status}`}${error.code ? ` (Meta error ${error.code})` : ''}`);
+  }
+  return payload;
+}
 function igToken() { return process.env.META_IG_ACCESS_TOKEN || pageToken(); }
 
 /**
@@ -113,6 +142,19 @@ function igToken() { return process.env.META_IG_ACCESS_TOKEN || pageToken(); }
  * third-party scraper's response field-for-field.
  */
 export async function callMetaGraph(action, args = {}) {
+  if (AD_LIBRARY_ACTIONS.has(action)) {
+    const result = await adLibraryRequest(args);
+    if (action === 'facebook_ads_search') return result;
+    const advertisers = new Map();
+    for (const ad of result.data || []) {
+      if (!ad.page_id) continue;
+      const current = advertisers.get(ad.page_id) || { page_id: ad.page_id, page_name: ad.page_name || null, ad_count: 0 };
+      current.ad_count += 1;
+      advertisers.set(ad.page_id, current);
+    }
+    return { data: [...advertisers.values()], paging: result.paging || null, note: 'Advertisers are aggregated from the current Ad Library result page; ad_count is the count in this page, not the advertiser total.' };
+  }
+
   if (LOCAL_ACTIONS.has(action)) {
     if (action === 'facebook_get_post_id') return { id: facebookObjectId(args), source: 'url_parser' };
     if (action === 'instagram_get_user_id') {
@@ -208,5 +250,5 @@ export async function callMetaGraph(action, args = {}) {
 }
 
 export function isMetaGraphAction(action) {
-  return PAGE_ACTIONS.has(action) || POST_ACTIONS.has(action) || LOCAL_ACTIONS.has(action) || IG_ACTIONS.has(action);
+  return PAGE_ACTIONS.has(action) || POST_ACTIONS.has(action) || AD_LIBRARY_ACTIONS.has(action) || LOCAL_ACTIONS.has(action) || IG_ACTIONS.has(action);
 }
