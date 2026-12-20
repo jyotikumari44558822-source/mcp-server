@@ -10,12 +10,14 @@ import { GROUPS, resolveCall } from './src/groups.js';
 import { currentTools, currentGroupedTools, catalogStatus, startLiveCatalog } from './src/liveCatalog.js';
 import { SERVER_IDENTITY, enrichTool, buildStructuredResult } from './src/toolMeta.js';
 import { withGuidance } from './src/errorGuidance.js';
+import { isValidMcpAccessToken } from './src/auth.js';
 import { callMetaGraph, isMetaGraphAction, metaGraphCapabilities } from './src/providers/metaGraph.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 const DATA_BACKEND_URL = process.env.DATA_BACKEND_URL;
 const DATA_BACKEND_TOKEN = process.env.DATA_BACKEND_TOKEN;
+const MCP_ACCESS_TOKEN = process.env.MCP_ACCESS_TOKEN;
 const SERVER_VERSION = '2.2.0';
 
 // Upstream scraping calls can take up to ~85s (api-scraping axios timeout).
@@ -192,13 +194,13 @@ function createMcpServer(apiKey, ctx) {
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
 
-    if (!apiKey) {
+    if (!isValidMcpAccessToken(apiKey, MCP_ACCESS_TOKEN)) {
       logEvent({ event: 'call', via: ctx.via, client: ctx.client, tool: name, status: 401, error: 'missing_key' });
       return {
         isError: true,
         content: [{
           type: 'text',
-          text: 'Missing MCP access token. Send it as "Authorization: Bearer <key>" '
+          text: 'Invalid or missing MCP access token. Configure matching MCP_ACCESS_TOKEN on server and client. Send it as "Authorization: Bearer <key>" '
             + '(or the "x-api-token" header). Configure authentication for this MCP server',
         }],
       };
@@ -250,8 +252,8 @@ app.post('/proxy', async (req, res) => {
 
     if (!apiKey) {
       return res.status(401).json({
-        error: 'Missing x-api-key header',
-        message: 'Please provide your MCP access token in the x-api-key header',
+        error: 'Invalid or missing MCP access token',
+        message: 'Configure MCP_ACCESS_TOKEN on the server and provide the matching token in x-api-key',
       });
     }
 
