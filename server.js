@@ -14,7 +14,7 @@ import { withGuidance } from './src/errorGuidance.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-const API_BASE_URL = process.env.API_BASE_URL || 'https://api.socialapis.io';
+const DATA_BACKEND_URL = process.env.DATA_BACKEND_URL;
 const SERVER_VERSION = '2.2.0';
 
 // Upstream scraping calls can take up to ~85s (api-scraping axios timeout).
@@ -67,7 +67,7 @@ function logEvent(fields) {
   console.log(`[mcp] ${JSON.stringify({ t: new Date().toISOString(), ...fields })}`);
 }
 
-// Tell the API this call came through MCP, so its request log can show MCP
+// Tell the provider backend this call came through MCP, so its request log can show MCP
 // usage per account (transport and client name, nothing from the call).
 // Header values must be printable ASCII.
 function clientHeaders(ctx) {
@@ -114,7 +114,7 @@ async function callBackend(toolName, rawArgs, apiKey, ctx = {}) {
   }
   const { tool: toolDef, args } = resolved;
 
-  const url = new URL(toolDef.endpoint, API_BASE_URL);
+  if (!DATA_BACKEND_URL) {\n    const data = { error: 'Data backend is not configured. Set DATA_BACKEND_URL to your own compatible provider service.' };\n    logEvent({ ...base, status: 503, error: 'backend_not_configured', ms: Date.now() - started });\n    return { status: 503, ok: false, data };\n  }\n\n  const url = new URL(toolDef.endpoint, DATA_BACKEND_URL);
   if (toolDef.method === 'GET' && args) {
     for (const [key, value] of Object.entries(args)) {
       if (value !== undefined && value !== null) url.searchParams.append(key, String(value));
@@ -217,7 +217,7 @@ function createMcpServer(apiKey, ctx) {
 app.get('/health', (req, res) => {
   res.json({
     status: 'ok',
-    service: 'socialapis-mcp-server',
+    service: 'independent-social-data-mcp',
     version: SERVER_VERSION,
     tools: fullTools().length,
     actions: currentTools().length,
