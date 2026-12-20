@@ -32,6 +32,9 @@ test('adapter allowlist is narrow and rejects unsupported actions without networ
   assert.equal(isMetaGraphAction('facebook_get_post_id'), true);
   assert.equal(isMetaGraphAction('facebook_ads_search'), true);
   assert.equal(isMetaGraphAction('facebook_ads_keywords'), true);
+  assert.equal(isMetaGraphAction('facebook_ads_page_details'), true);
+  assert.equal(isMetaGraphAction('facebook_ads_archive_details'), true);
+  assert.equal(isMetaGraphAction('facebook_ads_countries'), true);
   assert.equal(isMetaGraphAction('facebook_marketplace_city_coordinates'), true);
   assert.equal(isMetaGraphAction('instagram_get_user_id'), true);
   assert.equal(isMetaGraphAction('facebook_search_people'), false);
@@ -92,4 +95,22 @@ test('Facebook page ID action requires an explicitly configured page', async () 
   } finally {
     if (before !== undefined) process.env.META_PAGE_ID = before;
   }
+});
+
+
+test('Ads Library country metadata is available without credentials', async () => {
+  const result = await callMetaGraph('facebook_ads_countries');
+  const codes = result.data.map((item) => item.code);
+  assert.ok(codes.includes('ALL'));
+  assert.ok(codes.includes('IN'));
+  assert.ok(codes.includes('US'));
+  assert.equal(new Set(codes).size, codes.length);
+  assert.equal(result.source, 'meta_ads_archive_documentation');
+});
+
+test('Ads Library archive detail validates numeric archive IDs before network access', async () => {
+  await assert.rejects(
+    callMetaGraph('facebook_ads_archive_details', { ad_archive_id: 'not-an-id' }),
+    /numeric Meta Ad Library archive ID/,
+  );
 });
