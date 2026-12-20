@@ -1,17 +1,17 @@
 {
-  "name": "@socialapis/mcp",
+  "name": "independent-social-data-mcp",
   "version": "2.2.0",
-  "description": "MCP server for SocialAPIs \u2014 Facebook & Instagram data in Claude, Cursor and any MCP client. Run locally via npx or use the hosted endpoint at https://mcp.socialapis.io/mcp",
-  "mcpName": "io.github.SocialAPIsHub/social-media-api",
+  "description": "Independent Facebook and Instagram MCP interface with a pluggable authorized data backend",
+  "mcpName": "io.github.jyotikumari44558822-source/independent-social-data-mcp",
   "type": "module",
   "bin": {
-    "socialapis-mcp": "mcp-wrapper.js"
+    "independent-social-mcp": "mcp-wrapper.js"
   },
   "main": "mcp-wrapper.js",
   "scripts": {
     "start": "node mcp-wrapper.js",
     "serve": "node server.js",
-    "test": "node mcp-wrapper.js test-key",
+    "test": "npm run test:unit",
     "test:unit": "node --test test/*.test.js"
   },
   "keywords": [
@@ -29,13 +29,13 @@
   ],
   "author": "SocialAPIs",
   "license": "MIT",
-  "homepage": "https://socialapis.io",
+  "homepage": "https://github.com/jyotikumari44558822-source/mcp-server",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/SocialAPIsHub/mcp-server.git"
+    "url": "git+https://github.com/jyotikumari44558822-source/mcp-server.git"
   },
   "bugs": {
-    "url": "https://github.com/SocialAPIsHub/mcp-server/issues"
+    "url": "https://github.com/jyotikumari44558822-source/mcp-server/issues"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.31.0",
