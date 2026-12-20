@@ -14,7 +14,8 @@ import { withGuidance } from './src/errorGuidance.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-const DATA_BACKEND_URL = process.env.DATA_BACKEND_URL;\nconst DATA_BACKEND_TOKEN = process.env.DATA_BACKEND_TOKEN;
+const DATA_BACKEND_URL = process.env.DATA_BACKEND_URL;
+const DATA_BACKEND_TOKEN = process.env.DATA_BACKEND_TOKEN;
 const SERVER_VERSION = '2.2.0';
 
 // Upstream scraping calls can take up to ~85s (api-scraping axios timeout).
@@ -71,11 +72,9 @@ function logEvent(fields) {
 // usage per account (transport and client name, nothing from the call).
 // Header values must be printable ASCII.
 function clientHeaders(ctx) {
-  const clean = (v) => String(v).replace(/[^\x20-\x7e]/g, '').slice(0, 120);
-  return {
-    'x-socialapis-client': 'mcp',
-    'x-socialapis-mcp-via': ctx.via === 'npm' ? 'npm' : 'hosted',
-    ...(ctx.client ? { 'x-socialapis-mcp-client': clean(ctx.client) } : {}),
+    return {
+    'x-mcp-client': 'independent-social-data-mcp',
+    'x-mcp-transport': ctx.via === 'npm' ? 'npm' : 'hosted',
   };
 }
 
@@ -114,7 +113,13 @@ async function callBackend(toolName, rawArgs, apiKey, ctx = {}) {
   }
   const { tool: toolDef, args } = resolved;
 
-  if (!DATA_BACKEND_URL) {\n    const data = { error: 'Data backend is not configured. Set DATA_BACKEND_URL to your own compatible provider service.' };\n    logEvent({ ...base, status: 503, error: 'backend_not_configured', ms: Date.now() - started });\n    return { status: 503, ok: false, data };\n  }\n\n  const url = new URL(toolDef.endpoint, DATA_BACKEND_URL);
+  if (!DATA_BACKEND_URL) {
+    const data = { error: 'Data backend is not configured. Set DATA_BACKEND_URL to your own compatible provider service.' };
+    logEvent({ ...base, status: 503, error: 'backend_not_configured', ms: Date.now() - started });
+    return { status: 503, ok: false, data };
+  }
+
+  const url = new URL(toolDef.endpoint, DATA_BACKEND_URL);
   if (toolDef.method === 'GET' && args) {
     for (const [key, value] of Object.entries(args)) {
       if (value !== undefined && value !== null) url.searchParams.append(key, String(value));
@@ -154,7 +159,7 @@ async function callBackend(toolName, rawArgs, apiKey, ctx = {}) {
 }
 
 /**
- * Pull the caller's SocialAPIs key from the request. Accepts the same
+ * Read the caller's configured MCP access token from the request. Accepts the same
  * header as the REST API (x-api-token), the legacy proxy header
  * (x-api-key), or a standard bearer token — remote MCP clients differ in
  * which of these they let users configure.
@@ -187,8 +192,8 @@ function createMcpServer(apiKey, ctx) {
         isError: true,
         content: [{
           type: 'text',
-          text: 'Missing SocialAPIs API key. Send it as "Authorization: Bearer <key>" '
-            + '(or the "x-api-token" header). Get a free key at https://socialapis.io/dashboard',
+          text: 'Missing MCP access token. Send it as "Authorization: Bearer <key>" '
+            + '(or the "x-api-token" header). Configure authentication for this MCP server',
         }],
       };
     }
@@ -239,7 +244,7 @@ app.post('/proxy', async (req, res) => {
     if (!apiKey) {
       return res.status(401).json({
         error: 'Missing x-api-key header',
-        message: 'Please provide your SocialAPIs API key in the x-api-key header',
+        message: 'Please provide your MCP access token in the x-api-key header',
       });
     }
 
@@ -254,7 +259,7 @@ app.post('/proxy', async (req, res) => {
 
 // Hosted MCP endpoint (Streamable HTTP, stateless). A fresh server and
 // transport per request: no session state to share across PM2/containers,
-// and each request carries its own API key.
+// and each request carries its own caller credential.
 app.post('/mcp', async (req, res) => {
   const ua = req.headers['user-agent'] || null;
   // Stateless: clientInfo only arrives on `initialize`, so log it there with
