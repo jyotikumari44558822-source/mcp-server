@@ -196,7 +196,7 @@ export async function callMetaGraph(action, args = {}) {
       if (args.link) {
         let url;
         try { url = new URL(args.link); } catch { throw new Error('The supplied Facebook Page link is not a valid URL.'); }
-        if (!/(^|\\.)facebook\\.com$/i.test(url.hostname)) throw new Error('Only facebook.com Page URLs are accepted.');
+        if (!/(^|\.)facebook\.com$/i.test(url.hostname)) throw new Error('Only facebook.com Page URLs are accepted.');
       }
       return { id: pageId, source: 'configured_meta_page' };
     }
