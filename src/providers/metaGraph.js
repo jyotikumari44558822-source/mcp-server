@@ -1,4 +1,4 @@
-const GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v26.0';
+const GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v27.0';
 const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
 const IG_GRAPH_BASE = `https://graph.instagram.com/${GRAPH_VERSION}`;
 
@@ -13,6 +13,7 @@ const POST_ACTIONS = new Set([
   'facebook_get_post_comments',
 ]);
 const AD_LIBRARY_ACTIONS = new Set(['facebook_ads_search', 'facebook_ads_keywords']);
+const GEOCODING_ACTIONS = new Set(['facebook_marketplace_city_coordinates']);
 const LOCAL_ACTIONS = new Set([
   'facebook_get_post_id', 'instagram_get_user_id', 'instagram_get_post_id',
 ]);
@@ -142,6 +143,20 @@ function igToken() { return process.env.META_IG_ACCESS_TOKEN || pageToken(); }
  * third-party scraper's response field-for-field.
  */
 export async function callMetaGraph(action, args = {}) {
+  if (GEOCODING_ACTIONS.has(action)) {
+    const city = String(args.city || '').trim();
+    if (!city) throw new Error('city is required.');
+    const query = [city, args.country].filter(Boolean).join(', ');
+    const url = new URL('https://nominatim.openstreetmap.org/search');
+    url.searchParams.set('q', query);
+    url.searchParams.set('format', 'jsonv2');
+    url.searchParams.set('limit', args.exactly_one === 'true' ? '1' : '5');
+    const response = await fetch(url, { headers: { 'User-Agent': 'IndependentSocialDataMCP/1.0 (geocoding; contact repository maintainer)', Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error(`OpenStreetMap Nominatim returned HTTP ${response.status}.`);
+    const results = await response.json();
+    return { results: results.map((item) => ({ latitude: item.lat, longitude: item.lon, display_name: item.display_name, osm_type: item.osm_type, osm_id: item.osm_id })), source: 'openstreetmap_nominatim', note: 'Coordinates are geocoded place coordinates; they are not Facebook Marketplace internal location identifiers.' };
+  }
+
   if (AD_LIBRARY_ACTIONS.has(action)) {
     const result = await adLibraryRequest(args);
     if (action === 'facebook_ads_search') return result;
@@ -250,5 +265,5 @@ export async function callMetaGraph(action, args = {}) {
 }
 
 export function isMetaGraphAction(action) {
-  return PAGE_ACTIONS.has(action) || POST_ACTIONS.has(action) || AD_LIBRARY_ACTIONS.has(action) || LOCAL_ACTIONS.has(action) || IG_ACTIONS.has(action);
+  return PAGE_ACTIONS.has(action) || POST_ACTIONS.has(action) || AD_LIBRARY_ACTIONS.has(action) || GEOCODING_ACTIONS.has(action) || LOCAL_ACTIONS.has(action) || IG_ACTIONS.has(action);
 }
