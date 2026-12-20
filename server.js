@@ -80,14 +80,14 @@ function clientHeaders(ctx) {
 }
 
 function creditsFrom(response, data) {
-  const header = Number(response.headers.get('x-socialapis-credits-deducted'));
+  const header = Number(response.headers.get('x-provider-credits-deducted'));
   if (Number.isFinite(header) && header > 0) return header;
   const meta = data && !Array.isArray(data) && typeof data === 'object' ? data.meta : undefined;
   return Number.isInteger(meta?.creditsCharged) ? meta.creditsCharged : null;
 }
 
 /**
- * Call the SocialAPIs REST backend for one tool invocation.
+ * Call the configured data backend for one tool invocation.
  * Shared by the legacy /proxy route (used by the npm stdio client) and the
  * hosted /mcp endpoint, so both paths hit the API identically. Accepts a
  * grouped tool name with an `action` argument, or one of the 50 per-endpoint names.
