@@ -1,3 +1,7 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+const execFileAsync = promisify(execFile);
+
 const GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v27.0';
 const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
 const IG_GRAPH_BASE = `https://graph.instagram.com/${GRAPH_VERSION}`;
@@ -16,6 +20,7 @@ const AD_LIBRARY_ACTIONS = new Set(['facebook_ads_search', 'facebook_ads_keyword
 const AD_LIBRARY_COUNTRIES = 'ALL BR IN GB US CA AR AU AT BE CL CN CO HR DK DO EG FI FR DE GR HK ID IE IL IT JP JO KW LB MY MX NL NZ NG NO PK PA PE PH PL RU SA RS SG ZA KR ES SE CH TW TH TR AE VE PT LU BG CZ SI IS SK LT TT BD LK KE HU MA CY JM EC RO BO GT CR QA SV HN NI PY UY PR BA PS TN BH VN GH MU UA MT BS MV OM MK LV EE IQ DZ AL NP MO ME SN GE BN UG GP BB AZ TZ LY MQ CM BW ET KZ NA MG NC MD FJ BY JE GU YE ZM IM HT KH AW PF AF BM GY AM MW AG RW GG GM FO LC KY BJ AD GD VI BZ VC MN MZ ML AO GF UZ DJ BF MC TG GL GA GI CD KG PG BT KN SZ LS LA LI MP SR SC VG TC DM MR AX SM SL NE CG AI YT CV GN TM BI TJ VU SB ER WS AS FK GQ TO KM PW FM CF SO MH VA TD KI ST TV NR RE LR ZW CI MM AN AQ BQ BV IO CX CC CK CW TF GW HM XK MS NU NF PN BL SH MF PM SX GS SS SJ TL TK UM WF EH SY'.split(' ');
 const GEOCODING_ACTIONS = new Set(['facebook_marketplace_city_coordinates']);
 let lastGeocodingRequestAt = 0;
+const MEDIA_ACTIONS = new Set(['facebook_download_media']);
 const LOCAL_ACTIONS = new Set([
   'facebook_get_post_id', 'instagram_get_user_id', 'instagram_get_post_id',
 ]);
@@ -138,6 +143,59 @@ async function adLibraryRequest(args = {}) {
 }
 function igToken() { return process.env.META_IG_ACCESS_TOKEN || pageToken(); }
 
+function validateFacebookMediaUrl(raw) {
+  let url;
+  try { url = new URL(String(raw || '')); } catch { throw new Error('url must be a valid Facebook media URL.'); }
+  if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Only HTTP(S) Facebook media URLs are accepted.');
+  if (url.username || url.password || url.port) throw new Error('Facebook media URL must not contain credentials or a custom port.');
+  const host = url.hostname.toLowerCase();
+  if (!(host === 'facebook.com' || host.endsWith('.facebook.com') || host === 'fb.watch')) {
+    throw new Error('Only facebook.com and fb.watch URLs are accepted.');
+  }
+  return url.toString();
+}
+
+async function resolveFacebookMedia(raw) {
+  const url = validateFacebookMediaUrl(raw);
+  const executable = process.env.YT_DLP_PATH || 'yt-dlp';
+  let stdout;
+  try {
+    ({ stdout } = await execFileAsync(executable, [
+      '--ignore-config', '--no-warnings', '--no-playlist', '--skip-download',
+      '--dump-single-json', '--no-simulate', '--socket-timeout', '15', '--',
+      url,
+    ], { timeout: 45000, maxBuffer: 4 * 1024 * 1024, windowsHide: true }));
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error('yt-dlp executable not found. Install yt-dlp and ensure it is on PATH, or set YT_DLP_PATH.');
+    if (error.killed) throw new Error('yt-dlp media metadata lookup timed out after 45 seconds.');
+    const detail = String(error.stderr || error.message || 'unknown yt-dlp error').trim().slice(0, 500);
+    throw new Error(`yt-dlp could not resolve this public media URL: ${detail}`);
+  }
+  let info;
+  try { info = JSON.parse(stdout); } catch { throw new Error('yt-dlp returned invalid JSON metadata.'); }
+  const formats = (Array.isArray(info.formats) ? info.formats : [])
+    .filter((item) => typeof item.url === 'string' && /^https?:\\/\\//i.test(item.url))
+    .map((item) => ({
+      format_id: item.format_id || null,
+      url: item.url,
+      ext: item.ext || null,
+      width: item.width || null,
+      height: item.height || null,
+      format_note: item.format_note || null,
+      vcodec: item.vcodec || null,
+      acodec: item.acodec || null,
+    }));
+  const directUrl = typeof info.url === 'string' && /^https?:\\/\\//i.test(info.url) ? info.url : null;
+  if (!directUrl && formats.length === 0) throw new Error('yt-dlp found no direct downloadable media URLs for this post.');
+  return {
+    id: info.id || null, title: info.title || null, duration: info.duration ?? null,
+    thumbnail: info.thumbnail || null, webpage_url: info.webpage_url || url,
+    url: directUrl, formats, source: 'yt-dlp',
+    note: 'Best-effort public-media URL extraction. URLs may expire. Private/login-gated content is not accessed; cookies and authentication are not used.',
+  };
+}
+
+
 /**
  * Independent adapter using local URL parsing and the authorized official Meta
  * Graph API. It deliberately does not scrape logged-in sessions or bypass
@@ -145,6 +203,7 @@ function igToken() { return process.env.META_IG_ACCESS_TOKEN || pageToken(); }
  * third-party scraper's response field-for-field.
  */
 export async function callMetaGraph(action, args = {}) {
+  if (MEDIA_ACTIONS.has(action)) return resolveFacebookMedia(args.url);
   if (GEOCODING_ACTIONS.has(action)) {
     const city = String(args.city || '').trim();
     if (!city) throw new Error('city is required.');
@@ -303,5 +362,5 @@ export async function callMetaGraph(action, args = {}) {
 }
 
 export function isMetaGraphAction(action) {
-  return PAGE_ACTIONS.has(action) || POST_ACTIONS.has(action) || AD_LIBRARY_ACTIONS.has(action) || GEOCODING_ACTIONS.has(action) || LOCAL_ACTIONS.has(action) || IG_ACTIONS.has(action);
+  return PAGE_ACTIONS.has(action) || POST_ACTIONS.has(action) || AD_LIBRARY_ACTIONS.has(action) || GEOCODING_ACTIONS.has(action) || LOCAL_ACTIONS.has(action) || IG_ACTIONS.has(action) || MEDIA_ACTIONS.has(action);
 }
