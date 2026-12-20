@@ -11,7 +11,7 @@ test('official adapter advertises only configured assets', () => {
       facebookPages: false,
       instagramProfessional: false,
       localUrlResolvers: true,
-      graphVersion: process.env.META_GRAPH_VERSION || 'v26.0',
+      graphVersion: process.env.META_GRAPH_VERSION || 'v27.0',
     });
     process.env.META_PAGE_ID = 'page-123';
     process.env.META_PAGE_ACCESS_TOKEN = 'page-token';
@@ -32,6 +32,7 @@ test('adapter allowlist is narrow and rejects unsupported actions without networ
   assert.equal(isMetaGraphAction('facebook_get_post_id'), true);
   assert.equal(isMetaGraphAction('facebook_ads_search'), true);
   assert.equal(isMetaGraphAction('facebook_ads_keywords'), true);
+  assert.equal(isMetaGraphAction('facebook_marketplace_city_coordinates'), true);
   assert.equal(isMetaGraphAction('instagram_get_user_id'), true);
   assert.equal(isMetaGraphAction('facebook_search_people'), false);
   await assert.rejects(
