@@ -14,7 +14,7 @@ import { withGuidance } from './src/errorGuidance.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-const DATA_BACKEND_URL = process.env.DATA_BACKEND_URL;
+const DATA_BACKEND_URL = process.env.DATA_BACKEND_URL;\nconst DATA_BACKEND_TOKEN = process.env.DATA_BACKEND_TOKEN;
 const SERVER_VERSION = '2.2.0';
 
 // Upstream scraping calls can take up to ~85s (api-scraping axios timeout).
@@ -125,7 +125,7 @@ async function callBackend(toolName, rawArgs, apiKey, ctx = {}) {
   try {
     response = await fetch(url.toString(), {
       method: toolDef.method,
-      headers: { 'x-api-token': apiKey, 'Content-Type': 'application/json', ...clientHeaders(ctx) },
+      headers: { ...(DATA_BACKEND_TOKEN ? { Authorization: `Bearer ${DATA_BACKEND_TOKEN}` } : {}), 'Content-Type': 'application/json' },
       body: toolDef.method === 'POST' ? JSON.stringify(args ?? {}) : undefined,
       signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
     });
