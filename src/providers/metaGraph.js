@@ -8,7 +8,7 @@ const PAGE_ACTIONS = new Set([
 ]);
 const POST_ACTIONS = new Set([
   'facebook_get_album_items',
-  'facebook_get_post_details', 'facebook_get_post_details_extended',
+  'facebook_get_post_details',
   'facebook_get_post_attachments', 'facebook_get_video_details',
   'facebook_get_post_comments',
 ]);
@@ -191,7 +191,14 @@ export async function callMetaGraph(action, args = {}) {
   if (PAGE_ACTIONS.has(action)) {
     const pageId = pageIdFromArgs(args);
     const token = pageToken();
-    if (action === 'facebook_get_page_id') return { id: pageId, source: 'meta_graph_api' };
+    if (action === 'facebook_get_page_id') {
+      if (args.link) {
+        let url;
+        try { url = new URL(args.link); } catch { throw new Error('The supplied Facebook Page link is not a valid URL.'); }
+        if (!/(^|\\.)facebook\\.com$/i.test(url.hostname)) throw new Error('Only facebook.com Page URLs are accepted.');
+      }
+      return { id: pageId, source: 'configured_meta_page' };
+    }
     if (action === 'facebook_get_page_details') {
       return graphRequest(GRAPH_BASE, pageId, token, { fields: 'id,name,username,about,category,category_list,fan_count,followers_count,link,website,phone,emails,location' });
     }
