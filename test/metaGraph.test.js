@@ -63,6 +63,24 @@ test('Ad Library adapter requires its own token and validates query inputs', asy
   }
 });
 
+test('configured Facebook Page ID lookup does not require a Page access token', async () => {
+  const beforeId = process.env.META_PAGE_ID;
+  const beforeToken = process.env.META_PAGE_ACCESS_TOKEN;
+  process.env.META_PAGE_ID = 'page-123';
+  delete process.env.META_PAGE_ACCESS_TOKEN;
+  try {
+    assert.deepEqual(
+      await callMetaGraph('facebook_get_page_id', { link: 'https://www.facebook.com/example' }),
+      { id: 'page-123', source: 'configured_meta_page' },
+    );
+  } finally {
+    if (beforeId === undefined) delete process.env.META_PAGE_ID;
+    else process.env.META_PAGE_ID = beforeId;
+    if (beforeToken === undefined) delete process.env.META_PAGE_ACCESS_TOKEN;
+    else process.env.META_PAGE_ACCESS_TOKEN = beforeToken;
+  }
+});
+
 test('Facebook page ID action requires an explicitly configured page', async () => {
   const before = process.env.META_PAGE_ID;
   delete process.env.META_PAGE_ID;
