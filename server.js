@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -60,10 +59,6 @@ const groupNames = new Set(GROUPS.map((g) => g.name));
 
 // One JSON line per event, prefixed "[mcp]" so it's easy to grep:
 //   docker logs mcp-server --since 24h 2>&1 | grep '^\[mcp\]'
-// Never log arguments (they can carry URLs and names) or the API key. `key`
-// is a short irreversible fingerprint, enough to count distinct users.
-const keyFingerprint = (key) => (key ? createHash('sha256').update(key).digest('hex').slice(0, 10) : null);
-
 function logEvent(fields) {
   console.log(`[mcp] ${JSON.stringify({ t: new Date().toISOString(), ...fields })}`);
 }
@@ -103,7 +98,6 @@ async function callBackend(toolName, rawArgs, apiKey, ctx = {}) {
     tool: toolName,
     action: isGrouped ? (rawArgs?.action ?? null) : null,
     legacy: !isGrouped,
-    key: keyFingerprint(apiKey),
   };
 
   const resolved = resolveCall(toolName, rawArgs, currentTools());
