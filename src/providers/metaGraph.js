@@ -162,7 +162,7 @@ async function resolveFacebookMedia(raw) {
   try {
     ({ stdout } = await execFileAsync(executable, [
       '--ignore-config', '--no-warnings', '--no-playlist', '--skip-download',
-      '--dump-single-json', '--no-simulate', '--socket-timeout', '15', '--',
+      '--dump-single-json', '--socket-timeout', '15', '--',
       url,
     ], { timeout: 45000, maxBuffer: 4 * 1024 * 1024, windowsHide: true }));
   } catch (error) {
