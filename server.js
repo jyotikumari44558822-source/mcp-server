@@ -10,6 +10,7 @@ import { GROUPS, resolveCall } from './src/groups.js';
 import { currentTools, currentGroupedTools, catalogStatus, startLiveCatalog } from './src/liveCatalog.js';
 import { SERVER_IDENTITY, enrichTool, buildStructuredResult } from './src/toolMeta.js';
 import { withGuidance } from './src/errorGuidance.js';
+import { callMetaGraph, isMetaGraphAction, metaGraphCapabilities } from './src/providers/metaGraph.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -107,8 +108,19 @@ async function callBackend(toolName, rawArgs, apiKey, ctx = {}) {
   }
   const { tool: toolDef, args } = resolved;
 
+  if (!DATA_BACKEND_URL && isMetaGraphAction(toolDef.name)) {
+    try {
+      const data = await callMetaGraph(toolDef.name, args);
+      logEvent({ ...base, provider: 'meta_graph_api', status: 200, ms: Date.now() - started });
+      return { status: 200, ok: true, data };
+    } catch (error) {
+      logEvent({ ...base, provider: 'meta_graph_api', status: 502, error: 'meta_graph_error', ms: Date.now() - started });
+      return { status: 502, ok: false, data: { error: error.message, provider: 'meta_graph_api' } };
+    }
+  }
+
   if (!DATA_BACKEND_URL) {
-    const data = { error: 'Data backend is not configured. Set DATA_BACKEND_URL to your own compatible provider service.' };
+    const data = { error: 'No provider is configured for this action. Configure DATA_BACKEND_URL or the required META_* variables for supported official Graph API actions.' };
     logEvent({ ...base, status: 503, error: 'backend_not_configured', ms: Date.now() - started });
     return { status: 503, ok: false, data };
   }
@@ -221,6 +233,7 @@ app.get('/health', (req, res) => {
     tools: fullTools().length,
     actions: currentTools().length,
     catalog: catalogStatus(),
+    providers: { metaGraph: metaGraphCapabilities(), customBackend: Boolean(DATA_BACKEND_URL) },
   });
 });
 
