@@ -83,10 +83,12 @@ pretend that unsupported official APIs are available.
 
 A narrow optional adapter lives in `src/providers/metaGraph.js`. When `DATA_BACKEND_URL` is unset, it supports only these actions for explicitly configured authorized assets:
 
-- Facebook Page: `facebook_get_page_id`, `facebook_get_page_details`, `facebook_get_page_posts`, `facebook_get_page_videos`, `facebook_get_page_reels`.
+- Facebook Page: `facebook_get_page_id`, `facebook_get_page_details`, `facebook_get_page_posts`, `facebook_get_page_videos`, `facebook_get_page_reels`, `facebook_get_page_albums`.
+- Facebook album/post data: `facebook_get_album_items`, `facebook_get_post_details`, `facebook_get_post_attachments`, `facebook_get_video_details`, `facebook_get_post_comments` (only objects visible to the configured Page token).
+- Local URL parsing (no external API call): `facebook_get_post_id`, `instagram_get_user_id` (returns username, not Graph numeric ID), and `instagram_get_post_id` (returns shortcode, not Graph media ID).
 - Instagram Professional account: `instagram_get_profile_details`, `instagram_get_profile_posts`, `instagram_get_profile_reels`.
 
-Configure `META_PAGE_ID` + `META_PAGE_ACCESS_TOKEN`; for Instagram configure `META_IG_USER_ID` + `META_IG_ACCESS_TOKEN` (or a compatible Page token). `META_GRAPH_VERSION` defaults to `v26.0`. The adapter returns Graph API native JSON inside the MCP result envelope; exact parity with the old scraping provider's per-action fields is not yet established. Page URL-to-ID resolution is not scraped: the Page ID must be configured. All other actions fail explicitly rather than falling back to scraping.
+Configure `META_PAGE_ID` + `META_PAGE_ACCESS_TOKEN`; for Instagram configure `META_IG_USER_ID` + `META_IG_ACCESS_TOKEN` (or a compatible Page token). `META_GRAPH_VERSION` defaults to `v26.0`. The adapter returns Graph API native JSON inside the MCP result envelope; exact parity with the old scraping provider's per-action fields is not yet established. Page URL-to-ID resolution is not scraped: the Page ID must be configured. Facebook URL parsing returns an ID only when it can reliably be extracted from the supplied URL. Instagram URL parsing returns username/shortcode only, not Graph IDs. All other actions fail explicitly rather than falling back to scraping.
 
 ## Known integration boundary
 
