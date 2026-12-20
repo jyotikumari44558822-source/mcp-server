@@ -15,7 +15,7 @@ and route mappings have not been changed.
 - Tool catalog: loaded locally; no SocialAPIs catalog request is made.
 - Data execution: requires your own compatible service at `DATA_BACKEND_URL`.
 - Backend secret: optional `DATA_BACKEND_TOKEN`, stored only on the MCP host.
-- Meta data providers: not implemented in this branch yet.
+- Official Meta Graph adapter: implemented for a narrow Facebook Page and Instagram Professional subset (see below).
 - ChatGPT OAuth 2.1 / PKCE: not implemented; incoming bearer-token handling is
   not production authentication. Do not expose this server publicly.
 
@@ -31,12 +31,17 @@ cp .env.example .env
 npm run serve
 ```
 
-Set `DATA_BACKEND_URL` to an HTTPS backend that implements the route contract.
+Set `DATA_BACKEND_URL` to an HTTPS backend that implements the route contract. If it is unset, the built-in official Meta adapter handles only the actions listed below when their `META_*` credentials are configured.
 Set `DATA_BACKEND_TOKEN` only if that backend requires a server-to-server
 Bearer credential. Never put this backend secret in ChatGPT or a client config.
 
-If no backend URL is configured, action calls return HTTP 503 by design. Tool
-discovery remains available.
+If no backend URL is configured, supported Meta actions use the built-in Graph adapter; all other actions return an explicit unsupported/configuration error. Tool discovery remains available.
+
+## Built-in official Meta Graph API subset
+
+Configure `META_PAGE_ID` and `META_PAGE_ACCESS_TOKEN` to enable `facebook_get_page_id`, `facebook_get_page_details`, `facebook_get_page_posts`, `facebook_get_page_videos`, and `facebook_get_page_reels` for that authorized Page. Configure `META_IG_USER_ID` plus `META_IG_ACCESS_TOKEN` (or the Page token where the selected Meta login mode allows it) to enable `instagram_get_profile_details`, `instagram_get_profile_posts`, and `instagram_get_profile_reels` for a Professional account.
+
+This adapter returns Meta Graph API native JSON inside the existing MCP result envelope; it does not yet reproduce the former scraper provider's field-by-field response format. A Page ID is explicitly configured; a supplied URL is not scraped or resolved. Every other legacy action remains unsupported by this adapter and requires a separate authorized provider. Meta permissions and app review apply. See [Meta's Page API requirements](https://developers.facebook.com/docs/graph-api/reference/page/).
 
 ## MCP endpoint
 
