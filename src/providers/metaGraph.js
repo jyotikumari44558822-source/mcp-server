@@ -7,6 +7,7 @@ const PAGE_ACTIONS = new Set([
   'facebook_get_page_videos', 'facebook_get_page_reels', 'facebook_get_page_albums',
 ]);
 const POST_ACTIONS = new Set([
+  'facebook_get_album_items',
   'facebook_get_post_details', 'facebook_get_post_details_extended',
   'facebook_get_post_attachments', 'facebook_get_video_details',
   'facebook_get_post_comments',
@@ -162,6 +163,12 @@ export async function callMetaGraph(action, args = {}) {
 
   if (POST_ACTIONS.has(action)) {
     const token = pageToken();
+    if (action === 'facebook_get_album_items') {
+      if (!args.album_id) throw new Error('album_id is required.');
+      return graphRequest(GRAPH_BASE, `${args.album_id}/photos`, token, {
+        ...pageArgs(args), fields: 'id,name,created_time,link,images,media_type,permalink_url',
+      });
+    }
     if (action === 'facebook_get_video_details') {
       const id = args.video_id;
       if (!id || !/^\\d+$/.test(String(id))) throw new Error('video_id must be a numeric Facebook video ID.');
