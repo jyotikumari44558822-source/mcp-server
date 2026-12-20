@@ -12,7 +12,8 @@ const POST_ACTIONS = new Set([
   'facebook_get_post_attachments', 'facebook_get_video_details',
   'facebook_get_post_comments',
 ]);
-const AD_LIBRARY_ACTIONS = new Set(['facebook_ads_search', 'facebook_ads_keywords']);
+const AD_LIBRARY_ACTIONS = new Set(['facebook_ads_search', 'facebook_ads_keywords', 'facebook_ads_page_details', 'facebook_ads_archive_details', 'facebook_ads_countries']);
+const AD_LIBRARY_COUNTRIES = 'ALL BR IN GB US CA AR AU AT BE CL CN CO HR DK DO EG FI FR DE GR HK ID IE IL IT JP JO KW LB MY MX NL NZ NG NO PK PA PE PH PL RU SA RS SG ZA KR ES SE CH TW TH TR AE VE PT LU BG CZ SI IS SK LT TT BD LK KE HU MA CY JM EC RO BO GT CR QA SV HN NI PY UY PR BA PS TN BH VN GH MU UA MT BS MV OM MK LV EE IQ DZ AL NP MO ME SN GE BN UG GP BB AZ TZ LY MQ CM BW ET KZ NA MG NC MD FJ BY JE GU YE ZM IM HT KH AW PF AF BM GY AM MW AG RW GG GM FO LC KY BJ AD GD VI BZ VC MN MZ ML AO GF UZ DJ BF MC TG GL GA GI CD KG PG BT KN SZ LS LA LI MP SR SC VG TC DM MR AX SM SL NE CG AI YT CV GN TM BI TJ VU SB ER WS AS FK GQ TO KM PW FM CF SO MH VA TD KI ST TV NR RE LR ZW CI MM AN AQ BQ BV IO CX CC CK CW TF GW HM XK MS NU NF PN BL SH MF PM SX GS SS SJ TL TK UM WF EH SY'.split(' ');
 const GEOCODING_ACTIONS = new Set(['facebook_marketplace_city_coordinates']);
 let lastGeocodingRequestAt = 0;
 const LOCAL_ACTIONS = new Set([
@@ -162,16 +163,41 @@ export async function callMetaGraph(action, args = {}) {
   }
 
   if (AD_LIBRARY_ACTIONS.has(action)) {
+    if (action === 'facebook_ads_countries') {
+      return {
+        data: AD_LIBRARY_COUNTRIES.map((code) => ({ code })),
+        source: 'meta_ads_archive_documentation',
+        graph_version: GRAPH_VERSION,
+      };
+    }
+    if (action === 'facebook_ads_archive_details') {
+      const id = String(args.ad_archive_id || '').trim();
+      if (!/^\\d+$/.test(id)) throw new Error('ad_archive_id must be a numeric Meta Ad Library archive ID.');
+      return graphRequest(GRAPH_BASE, id, adLibraryToken(), {
+        fields: 'id,ad_creation_time,ad_delivery_start_time,ad_delivery_stop_time,ad_creative_bodies,ad_creative_link_titles,ad_creative_link_descriptions,ad_snapshot_url,publisher_platforms,page_id,page_name',
+      });
+    }
     const result = await adLibraryRequest(args);
     if (action === 'facebook_ads_search') return result;
     const advertisers = new Map();
     for (const ad of result.data || []) {
       if (!ad.page_id) continue;
-      const current = advertisers.get(ad.page_id) || { page_id: ad.page_id, page_name: ad.page_name || null, ad_count: 0 };
-      current.ad_count += 1;
+      const current = advertisers.get(ad.page_id) || { page_id: ad.page_id, page_name: ad.page_name || null, ad_count_in_result_page: 0 };
+      current.ad_count_in_result_page += 1;
       advertisers.set(ad.page_id, current);
     }
-    return { data: [...advertisers.values()], paging: result.paging || null, note: 'Advertisers are aggregated from the current Ad Library result page; ad_count is the count in this page, not the advertiser total.' };
+    if (action === 'facebook_ads_page_details') {
+      const pageId = String(args.page_id || '').trim();
+      if (!/^\\d+$/.test(pageId)) throw new Error('page_id must be a numeric Facebook Page ID.');
+      const page = advertisers.get(pageId);
+      return {
+        data: page ? [page] : [],
+        source: 'meta_ads_archive_page_search',
+        note: 'Partial advertiser data only. ad_count_in_result_page counts ads on this returned page, not the advertiser total. Verification, category and location are not supplied by this Ad Library query.',
+        paging: result.paging || null,
+      };
+    }
+    return { data: [...advertisers.values()], paging: result.paging || null, note: 'Advertisers are aggregated from the current Ad Library result page; ad_count_in_result_page is not the advertiser total.' };
   }
 
   if (LOCAL_ACTIONS.has(action)) {
