@@ -134,7 +134,7 @@ async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error('✅ Independent Social Data MCP client running');
-  console.error(`🔑 Using MCP access token: ${API_KEY.substring(0, 8)}...`);
+  console.error('🔑 MCP access token configured (value hidden)');
   console.error(`🌐 Proxy URL: ${MCP_PROXY_URL}`);
 
   // Tell the client when tool definitions change.
