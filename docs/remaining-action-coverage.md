@@ -1,67 +1,76 @@
-# Remaining 30 action coverage assessment
+# Remaining action coverage assessment
 
-This assessment preserves the existing 12 MCP tools and 50 action names/schemas. It does **not** claim response parity where no independent provider can supply the original fields. The current official Meta adapter covers 20 actions; the 30 below are the uncovered actions.
+This document is reconciled with the current runtime adapter in `src/providers/metaGraph.js` and the 50 registered actions in `src/tools.js`.
 
-## Status key
+## Current coverage
 
-- **Implementable with official Meta API (conditional):** can be added without a scraper, but requires the documented Meta app, token, permissions and any applicable review.
-- **Implementable with a public local tool (conditional):** a public project can provide a limited result; it is not a drop-in replacement for the old hosted scraper.
-- **No supported independent source identified:** keep the action registered, but return an explicit unsupported-capability error until a lawful provider is configured. Do not fabricate empty success data.
-- **Not equivalent:** a nearby API can return useful data, but cannot satisfy the original action's semantics or response contract.
+The adapter recognizes **24 of 50 actions**. Recognition means the action has a local parser, a local resolver, or a Graph API request path; it does **not** mean legacy SocialAPIs response parity.
 
-## Per-action assessment
+| Runtime source | Actions | Count | Important limitation |
+|---|---|---:|---|
+| Official Meta Graph API — Facebook Page | `facebook_get_page_id`, `facebook_get_page_details`, `facebook_get_page_posts`, `facebook_get_page_videos`, `facebook_get_page_reels`, `facebook_get_page_albums` | 6 | Requires configured Page ID/token and the relevant Page permissions/features. |
+| Official Meta Graph API — posts/media/comments | `facebook_get_album_items`, `facebook_get_post_details`, `facebook_get_post_attachments`, `facebook_get_video_details`, `facebook_get_post_comments` | 5 | Requires a token that can read the object. Public Page comment IDs may be withheld without the Page's MODERATE task. |
+| Meta Ad Library API / local documented metadata | `facebook_ads_search`, `facebook_ads_keywords`, `facebook_ads_page_details`, `facebook_ads_archive_details`, `facebook_ads_countries` | 5 | Page details are only an aggregation of the current search result page; archive-by-ID has not been live-credential validated. |
+| OpenStreetMap Nominatim | `facebook_marketplace_city_coordinates` | 1 | Returns geographic coordinates, not Facebook Marketplace internal location IDs. |
+| Local URL parsing | `facebook_get_post_id`, `instagram_get_user_id`, `instagram_get_post_id` | 3 | Instagram username/shortcode are not numeric Graph API IDs. |
+| Official Instagram Graph API | `instagram_get_profile_details`, `instagram_get_profile_posts`, `instagram_get_profile_reels` | 3 | Only the configured Professional account's accessible media; VIDEO filtering is not a full consumer Reels feed. |
+| Local yt-dlp resolver | `facebook_download_media` | 1 | Best-effort public media URL extraction; executable is optional and not bundled. |
+| **Total** | | **24** | No full SocialAPIs response/behavior parity claim. |
 
-| Action | Candidate source | Assessment / blocker | Next implementation decision |
+## Remaining 26 actions
+
+| Action | Candidate source | Assessment / blocker | Safe decision |
 |---|---|---|---|
-| facebook_get_group_id | Meta Graph API | **No supported independent source identified.** The legacy Groups API was deprecated; ordinary Graph API does not resolve arbitrary group URLs to usable IDs for group content access. | Keep explicit unsupported status; do not scrape group pages or silently add a paid hosted API. |
-| facebook_get_group_details | Meta Graph API | **No supported independent source identified.** No general public-group profile/member-count endpoint equivalent to the legacy scraper. | Unsupported until an approved provider with group permissions is selected. |
-| facebook_get_group_posts | Meta Graph API | **No supported independent source identified.** No general public-group feed endpoint for ordinary apps. | Unsupported; do not infer posts from public HTML. |
-| facebook_get_group_videos | Meta Graph API | **No supported independent source identified.** Same group-feed access restriction. | Unsupported. |
-| facebook_get_group_albums | Meta Graph API | **No supported independent source identified.** Same group content access restriction. | Unsupported. |
-| facebook_get_post_details_extended | Meta Graph API | **Partial / not equivalent.** Graph post fields can return authorized post details and attachments, but not guaranteed HD/SD download URLs, audio metadata or verification fields in the legacy shape. | Can add an explicitly partial Graph response only if action docs disclose missing fields; no fabricated parity. |
-| facebook_get_comment_replies | Meta Graph API | **Conditional partial.** Graph API supports comment reply edges when the supplied value is a real Graph comment ID and the token can read the parent content. The legacy `comment_feedback_id` and `expansion_token` are SocialAPIs-specific and cannot be assumed to be Graph IDs/tokens. | Do not treat the legacy feedback ID as a Graph ID. A schema-preserving adapter needs a documented, validated ID mapping; otherwise unsupported. |
-| facebook_search_pages | Meta Graph API | **Conditional / permission-gated.** Public Page discovery is not a general unrestricted search endpoint; access depends on current Meta product permissions and review. | Do not claim generic search parity. Add only after a real approved endpoint and test token are available. |
-| facebook_search_people | Meta Graph API | **No supported equivalent identified.** General people/profile search is not exposed by the standard Graph API. | Unsupported; no personal-profile scraping. |
-| facebook_search_locations | OpenStreetMap Nominatim | **Not equivalent.** Can find geographic places and coordinates, not Facebook internal `location_uid` values. | Keep Nominatim for geographic lookup only; do not return OSM IDs as Facebook UIDs. |
-| facebook_search_posts | Meta Graph API | **No general public keyword search equivalent identified.** Page-owned posts can be read with Page permissions; that is not global post search. | Unsupported for global search. |
-| facebook_search_videos | Meta Graph API | **No general public video search equivalent identified.** Page video edges are not global keyword search. | Unsupported for global search. |
-| facebook_ads_page_details | Meta Ad Library API | **Partial.** Search-by-page-ID can aggregate the returned page's ad results and page name, but does not guarantee verification, category, location or total lifetime ad count. | Add only a clearly labelled partial result if output contract permits; never invent unavailable profile fields. |
-| facebook_ads_archive_details | Meta Ad Library API | **Conditional.** Archived Ad objects expose documented fields, but retrieval by archive ID and the exact legacy fields/filters must be validated against the current API and token permissions. | Implement after fixture-backed request/response validation; do not assume a GET by ID works for every ad type. |
-| facebook_ads_countries | Meta Ad Library API docs | **Implementable locally.** The accepted country-code enumeration is documented by Meta and can be bundled as static versioned metadata. | Add the official documented country list with a source/version note and tests. |
-| facebook_marketplace_search | Meta Marketplace APIs | **No general public search API identified.** Marketplace partner APIs are restricted and are not an open consumer listing-search replacement. | Unsupported unless an eligible partner API is explicitly configured. |
-| facebook_marketplace_listing | Meta Marketplace APIs | **No general public listing-detail API identified** for arbitrary consumer listings. | Unsupported. |
-| facebook_marketplace_seller | Meta Marketplace APIs | **No general public seller-profile API identified** for arbitrary Marketplace sellers. | Unsupported. |
-| facebook_marketplace_categories | Meta Marketplace APIs | **No verified stable public taxonomy source identified.** Categories are tied to Marketplace's internal taxonomy and may vary by market. | Do not invent category IDs/slugs; require a verified taxonomy fixture/provider. |
-| facebook_marketplace_vehicles | Meta Marketplace APIs | **No general public vehicle-listing search API identified.** | Unsupported. |
-| facebook_marketplace_rentals | Meta Marketplace APIs | **No general public rental-listing search API identified.** | Unsupported. |
-| facebook_download_media | yt-dlp | **Implementable with limits.** Public yt-dlp supports some public Facebook media URLs, but extraction can break as site markup changes; private/login-walled media may require cookies and may fail. | Optional local executable integration only; validate Facebook URL host, never accept arbitrary URLs, do not bypass access controls, and document that result availability is best-effort. |
-| instagram_get_profile_highlights | Instaloader | **Conditional, login-dependent.** Instaloader exposes highlight retrieval but requires an authenticated Instagram session; this is not the official Graph API and may break. | Do not enable by default. Consider an opt-in local session integration with secure cookie-file handling and explicit user setup. |
-| instagram_get_highlight_details | Instaloader | **Conditional, login-dependent.** Same limitation as highlight listing. | Same opt-in-only decision. |
-| instagram_get_post_details | Meta Instagram Graph API | **Conditional / not equivalent.** Official API can retrieve media for authorized Professional accounts; arbitrary shortcode lookup for consumer accounts is not a general supported endpoint. | Support only media owned/accessible through the configured Professional account; do not promise arbitrary public post lookup. |
-| instagram_get_reels_feed | Meta Instagram Graph API | **No supported equivalent identified.** Recommended/trending feed is a personalized consumer surface, not an official Graph API edge. | Unsupported. |
-| instagram_get_reels_by_audio | Meta Instagram Graph API | **No supported equivalent identified.** No general Graph API search by audio-cluster ID. | Unsupported. |
-| instagram_popular_search | Meta Instagram Graph API | **No general equivalent identified.** Public user/hashtag/place discovery is limited and does not reproduce mixed top users/hashtags/places search. | Unsupported until an official permitted endpoint is verified. |
-| instagram_get_location_posts | Instaloader | **Conditional, login-dependent.** Instaloader documents location-post retrieval, but it uses Instagram session-backed access and can be rate-limited or broken by platform changes. | Opt-in local session integration only; no default scraping. |
-| instagram_get_nearby_locations | OpenStreetMap Nominatim | **Not equivalent.** OSM can find nearby geographic places, not Instagram internal location IDs or Instagram location objects. | Could offer a separately named OSM discovery capability, but must not pretend it is Instagram location discovery. |
+| `facebook_get_group_id` | Meta Graph API | No general public Group URL-to-content-ID workflow for ordinary apps. | Unsupported until an approved provider and permission model are verified. |
+| `facebook_get_group_details` | Meta Graph API | No general public group profile/member-count equivalent. | Unsupported. |
+| `facebook_get_group_posts` | Meta Graph API | No general public group feed equivalent for ordinary apps. | Unsupported; do not scrape public HTML as a substitute. |
+| `facebook_get_group_videos` | Meta Graph API | Depends on unsupported general group feed access. | Unsupported. |
+| `facebook_get_group_albums` | Meta Graph API | Depends on unsupported general group content access. | Unsupported. |
+| `facebook_get_post_details_extended` | Meta Graph API | Can return authorized post fields, but cannot guarantee legacy HD/SD download URLs, audio metadata, view counts and verification status together. | Not enabled; Graph fields alone are not equivalent. |
+| `facebook_get_comment_replies` | Meta Graph API | Graph supports `/{comment-id}/comments`, but the current action takes SocialAPIs-specific `comment_feedback_id` and `expansion_token`; these are not proven Graph comment IDs/tokens. | Not enabled until a real Graph comment ID is available through a schema-compatible, validated path. |
+| `facebook_search_pages` | Meta Graph API | Page lookup is permission/feature-gated; no verified unrestricted keyword search equivalent in the current adapter. | Do not claim generic Page search. |
+| `facebook_search_people` | Meta Graph API | General people/profile search is not exposed as an equivalent standard Graph API search. | Unsupported; no personal-profile scraping. |
+| `facebook_search_locations` | OpenStreetMap Nominatim | OSM finds geographic places, not Facebook `location_uid` identifiers. | Not equivalent; do not return OSM IDs as Facebook UIDs. |
+| `facebook_search_posts` | Meta Graph API | Page-owned/authorized posts can be read; global public keyword search is not equivalent. | Unsupported for global search. |
+| `facebook_search_videos` | Meta Graph API | Page video edges are not global keyword video search. | Unsupported. |
+| `facebook_marketplace_search` | Meta Marketplace APIs | No general public consumer listing-search API identified. | Unsupported unless an eligible partner API is explicitly configured. |
+| `facebook_marketplace_listing` | Meta Marketplace APIs | No general public detail API for arbitrary consumer listings identified. | Unsupported. |
+| `facebook_marketplace_seller` | Meta Marketplace APIs | No general public arbitrary seller-profile API identified. | Unsupported. |
+| `facebook_marketplace_categories` | Meta Marketplace APIs | No verified stable public category taxonomy fixture/source in this project. | Do not invent category IDs or slugs. |
+| `facebook_marketplace_vehicles` | Meta Marketplace APIs | No general public vehicle listing-search API identified. | Unsupported. |
+| `facebook_marketplace_rentals` | Meta Marketplace APIs | No general public rental listing-search API identified. | Unsupported. |
+| `instagram_get_profile_highlights` | Instaloader | Public project supports highlight retrieval, but requires Instagram login/session and is not the official Graph API. | Opt-in local session integration only; not enabled by default. |
+| `instagram_get_highlight_details` | Instaloader | Same login/session and platform-change limitations. | Opt-in only; not enabled. |
+| `instagram_get_post_details` | Instagram Graph API | Can retrieve media for an authorized Professional account; arbitrary shortcode lookup is not a general supported equivalent. | Support only after an authorized media-ID mapping is available. |
+| `instagram_get_reels_feed` | Instagram Graph API | Personalized consumer Reels feed is not an official Graph API edge. | Unsupported. |
+| `instagram_get_reels_by_audio` | Instagram Graph API | No general Graph API audio-cluster search equivalent identified. | Unsupported. |
+| `instagram_popular_search` | Instagram Graph API | No equivalent mixed search for public users, hashtags and places identified. | Unsupported. |
+| `instagram_get_location_posts` | Instaloader | Location-post retrieval is session-backed and can be rate-limited or broken by platform changes. | Opt-in local session integration only; not enabled. |
+| `instagram_get_nearby_locations` | OpenStreetMap Nominatim | OSM returns geographic places, not Instagram location objects/IDs. | Not equivalent; could only be a separately named OSM feature. |
 
-## Public projects and provider references
+## Public projects and official references
 
-- Meta Graph API reference: https://developers.facebook.com/docs/graph-api/reference/
+- Meta Graph API: https://developers.facebook.com/docs/graph-api/reference/
+- Meta Page reference and permission requirements: https://developers.facebook.com/docs/graph-api/reference/page/
+- Meta Object Comments edge: https://developers.facebook.com/docs/graph-api/reference/object/comments/
 - Meta Ad Library `ads_archive`: https://developers.facebook.com/docs/graph-api/reference/ads_archive/
-- Meta Archived Ad fields: https://developers.facebook.com/docs/graph-api/reference/archived-ad/
 - yt-dlp: https://github.com/yt-dlp/yt-dlp
 - Instaloader: https://github.com/instaloader/instaloader
 - OpenStreetMap Nominatim: https://github.com/osm-search/Nominatim
 
 ## Compatibility and safety rules
 
-1. Keep the 12 MCP tool groups and all 50 action names and input schemas unchanged.
-2. An action is not considered covered merely because a similarly named API exists. Verify field semantics, pagination, errors and output shape.
-3. Where the official API returns only a subset, report the subset and missing fields explicitly. Never manufacture counts, IDs, URLs or metadata.
-4. Do not add SocialAPIs as a hidden fallback, and do not introduce a paid hosted API without explicit user approval.
+1. Keep the 12 MCP tool groups, all 50 action names and all input schemas unchanged.
+2. Adapter recognition is not proof of response parity. Compare fields, pagination, errors and semantics before calling an action supported.
+3. Never manufacture IDs, counts, media URLs, metadata or empty-success payloads for unavailable capabilities.
+4. Do not add SocialAPIs as a hidden fallback or a paid hosted provider without explicit approval.
 5. Do not scrape private/login-gated content, reuse session cookies without opt-in, evade rate limits, or bypass Meta permissions.
-6. For conditional providers, add mocked tests for request construction, pagination, errors, and credential absence before enabling the action in the adapter allowlist.
+6. Conditional integrations need mocked request/response, pagination, permission-error and missing-credential tests before activation.
+7. No live Meta credentials or live yt-dlp binary are available in the current validation evidence; live API compatibility remains unverified.
 
-## Current implementation scope
+## Next safe implementation work
 
-At this assessment stage, no new action is marked fully implemented by this document. The existing adapter remains the source of truth for runtime support. The next safe code increment is the locally versioned Ads Library country enumeration and a best-effort, opt-in yt-dlp resolver after the runtime dependency and URL validation are tested. The other actions require API permissions, credentials, or a distinct provider decision.
+The remaining 26 actions are not interchangeable with the nearby APIs listed above. The next coding work should therefore focus on:
+- adding fixture-backed tests for the 24 currently recognized actions;
+- validating Meta Ad Library request parameters and the archive-ID retrieval path against current official docs and a permitted test account;
+- only then considering narrowly scoped additions whose input identifiers and output semantics can be proven without changing the registered action schemas.
