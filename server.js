@@ -250,7 +250,7 @@ app.post('/proxy', async (req, res) => {
     const { tool, arguments: args } = req.body;
     const apiKey = req.headers['x-api-key'];
 
-    if (!apiKey) {
+    if (!isValidMcpAccessToken(apiKey, MCP_ACCESS_TOKEN)) {
       return res.status(401).json({
         error: 'Invalid or missing MCP access token',
         message: 'Configure MCP_ACCESS_TOKEN on the server and provide the matching token in x-api-key',
