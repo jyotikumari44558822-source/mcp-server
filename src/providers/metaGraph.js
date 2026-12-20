@@ -195,7 +195,6 @@ export async function callMetaGraph(action, args = {}) {
 
   if (PAGE_ACTIONS.has(action)) {
     const pageId = pageIdFromArgs(args);
-    const token = pageToken();
     if (action === 'facebook_get_page_id') {
       if (args.link) {
         let url;
@@ -204,6 +203,7 @@ export async function callMetaGraph(action, args = {}) {
       }
       return { id: pageId, source: 'configured_meta_page' };
     }
+    const token = pageToken();
     if (action === 'facebook_get_page_details') {
       return graphRequest(GRAPH_BASE, pageId, token, { fields: 'id,name,username,about,category,category_list,fan_count,followers_count,link,website,phone,emails,location' });
     }
