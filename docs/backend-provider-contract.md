@@ -79,6 +79,15 @@ pretend that unsupported official APIs are available.
   reinterpret a cursor from a different provider.
 - Do not claim equivalence between unofficial scraping and Meta's official API.
 
+## Built-in official Meta Graph subset
+
+A narrow optional adapter lives in `src/providers/metaGraph.js`. When `DATA_BACKEND_URL` is unset, it supports only these actions for explicitly configured authorized assets:
+
+- Facebook Page: `facebook_get_page_id`, `facebook_get_page_details`, `facebook_get_page_posts`, `facebook_get_page_videos`, `facebook_get_page_reels`.
+- Instagram Professional account: `instagram_get_profile_details`, `instagram_get_profile_posts`, `instagram_get_profile_reels`.
+
+Configure `META_PAGE_ID` + `META_PAGE_ACCESS_TOKEN`; for Instagram configure `META_IG_USER_ID` + `META_IG_ACCESS_TOKEN` (or a compatible Page token). `META_GRAPH_VERSION` defaults to `v26.0`. The adapter returns Graph API native JSON inside the MCP result envelope; exact parity with the old scraping provider's per-action fields is not yet established. Page URL-to-ID resolution is not scraped: the Page ID must be configured. All other actions fail explicitly rather than falling back to scraping.
+
 ## Known integration boundary
 
 This PR only establishes the independent backend boundary. It does not yet
