@@ -10,6 +10,7 @@ test('official adapter advertises only configured assets', () => {
     assert.deepEqual(metaGraphCapabilities(), {
       facebookPages: false,
       instagramProfessional: false,
+      localUrlResolvers: true,
       graphVersion: process.env.META_GRAPH_VERSION || 'v26.0',
     });
     process.env.META_PAGE_ID = 'page-123';
@@ -27,11 +28,20 @@ test('official adapter advertises only configured assets', () => {
 
 test('adapter allowlist is narrow and rejects unsupported actions without network access', async () => {
   assert.equal(isMetaGraphAction('facebook_get_page_posts'), true);
+  assert.equal(isMetaGraphAction('facebook_get_album_items'), true);
+  assert.equal(isMetaGraphAction('facebook_get_post_id'), true);
+  assert.equal(isMetaGraphAction('instagram_get_user_id'), true);
   assert.equal(isMetaGraphAction('facebook_search_people'), false);
   await assert.rejects(
     callMetaGraph('facebook_search_people', { query: 'someone' }),
     /not supported by the official Meta Graph adapter/,
   );
+});
+
+test('local URL resolvers parse Facebook post IDs and Instagram shortcodes without credentials', async () => {
+  assert.deepEqual(await callMetaGraph('facebook_get_post_id', { link: 'https://www.facebook.com/example/posts/123456789' }), { id: '123456789', source: 'url_parser' });
+  assert.deepEqual(await callMetaGraph('instagram_get_post_id', { link: 'https://www.instagram.com/p/AbC123_xY/' }), { shortcode: 'AbC123_xY', note: 'Instagram shortcode is not the numeric media ID required by the Graph API.', source: 'url_parser' });
+  assert.equal((await callMetaGraph('instagram_get_user_id', { link: 'https://www.instagram.com/example_user/' })).username, 'example_user');
 });
 
 test('Facebook page ID action requires an explicitly configured page', async () => {
