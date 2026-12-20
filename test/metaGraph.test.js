@@ -45,6 +45,8 @@ test('local URL resolvers parse Facebook post IDs and Instagram shortcodes witho
   assert.deepEqual(await callMetaGraph('facebook_get_post_id', { link: 'https://www.facebook.com/example/posts/123456789' }), { id: '123456789', source: 'url_parser' });
   assert.deepEqual(await callMetaGraph('instagram_get_post_id', { link: 'https://www.instagram.com/p/AbC123_xY/' }), { shortcode: 'AbC123_xY', note: 'Instagram shortcode is not the numeric media ID required by the Graph API.', source: 'url_parser' });
   assert.equal((await callMetaGraph('instagram_get_user_id', { link: 'https://www.instagram.com/example_user/' })).username, 'example_user');
+  assert.equal((await callMetaGraph('instagram_get_user_id', { username: '@example_user' })).username, 'example_user');
+  assert.equal(isMetaGraphAction('facebook_get_post_details_extended'), false);
 });
 
 test('Ad Library adapter requires its own token and validates query inputs', async () => {
