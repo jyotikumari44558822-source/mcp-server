@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -11,10 +10,14 @@ import { GROUPS, resolveCall } from './src/groups.js';
 import { currentTools, currentGroupedTools, catalogStatus, startLiveCatalog } from './src/liveCatalog.js';
 import { SERVER_IDENTITY, enrichTool, buildStructuredResult } from './src/toolMeta.js';
 import { withGuidance } from './src/errorGuidance.js';
+import { isValidMcpAccessToken } from './src/auth.js';
+import { callMetaGraph, isMetaGraphAction, metaGraphCapabilities } from './src/providers/metaGraph.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-const API_BASE_URL = process.env.API_BASE_URL || 'https://api.socialapis.io';
+const DATA_BACKEND_URL = process.env.DATA_BACKEND_URL;
+const DATA_BACKEND_TOKEN = process.env.DATA_BACKEND_TOKEN;
+const MCP_ACCESS_TOKEN = process.env.MCP_ACCESS_TOKEN;
 const SERVER_VERSION = '2.2.0';
 
 // Upstream scraping calls can take up to ~85s (api-scraping axios timeout).
@@ -59,35 +62,29 @@ const groupNames = new Set(GROUPS.map((g) => g.name));
 
 // One JSON line per event, prefixed "[mcp]" so it's easy to grep:
 //   docker logs mcp-server --since 24h 2>&1 | grep '^\[mcp\]'
-// Never log arguments (they can carry URLs and names) or the API key. `key`
-// is a short irreversible fingerprint, enough to count distinct users.
-const keyFingerprint = (key) => (key ? createHash('sha256').update(key).digest('hex').slice(0, 10) : null);
-
 function logEvent(fields) {
   console.log(`[mcp] ${JSON.stringify({ t: new Date().toISOString(), ...fields })}`);
 }
 
-// Tell the API this call came through MCP, so its request log can show MCP
+// Tell the provider backend this call came through MCP, so its request log can show MCP
 // usage per account (transport and client name, nothing from the call).
 // Header values must be printable ASCII.
 function clientHeaders(ctx) {
-  const clean = (v) => String(v).replace(/[^\x20-\x7e]/g, '').slice(0, 120);
-  return {
-    'x-socialapis-client': 'mcp',
-    'x-socialapis-mcp-via': ctx.via === 'npm' ? 'npm' : 'hosted',
-    ...(ctx.client ? { 'x-socialapis-mcp-client': clean(ctx.client) } : {}),
+    return {
+    'x-mcp-client': 'independent-social-data-mcp',
+    'x-mcp-transport': ctx.via === 'npm' ? 'npm' : 'hosted',
   };
 }
 
 function creditsFrom(response, data) {
-  const header = Number(response.headers.get('x-socialapis-credits-deducted'));
+  const header = Number(response.headers.get('x-provider-credits-deducted'));
   if (Number.isFinite(header) && header > 0) return header;
   const meta = data && !Array.isArray(data) && typeof data === 'object' ? data.meta : undefined;
   return Number.isInteger(meta?.creditsCharged) ? meta.creditsCharged : null;
 }
 
 /**
- * Call the SocialAPIs REST backend for one tool invocation.
+ * Call the configured data backend for one tool invocation.
  * Shared by the legacy /proxy route (used by the npm stdio client) and the
  * hosted /mcp endpoint, so both paths hit the API identically. Accepts a
  * grouped tool name with an `action` argument, or one of the 50 per-endpoint names.
@@ -104,7 +101,6 @@ async function callBackend(toolName, rawArgs, apiKey, ctx = {}) {
     tool: toolName,
     action: isGrouped ? (rawArgs?.action ?? null) : null,
     legacy: !isGrouped,
-    key: keyFingerprint(apiKey),
   };
 
   const resolved = resolveCall(toolName, rawArgs, currentTools());
@@ -114,7 +110,24 @@ async function callBackend(toolName, rawArgs, apiKey, ctx = {}) {
   }
   const { tool: toolDef, args } = resolved;
 
-  const url = new URL(toolDef.endpoint, API_BASE_URL);
+  if (!DATA_BACKEND_URL && isMetaGraphAction(toolDef.name)) {
+    try {
+      const data = await callMetaGraph(toolDef.name, args);
+      logEvent({ ...base, provider: 'meta_graph_api', status: 200, ms: Date.now() - started });
+      return { status: 200, ok: true, data };
+    } catch (error) {
+      logEvent({ ...base, provider: 'meta_graph_api', status: 502, error: 'meta_graph_error', ms: Date.now() - started });
+      return { status: 502, ok: false, data: { error: error.message, provider: 'meta_graph_api' } };
+    }
+  }
+
+  if (!DATA_BACKEND_URL) {
+    const data = { error: 'No provider is configured for this action. Configure DATA_BACKEND_URL or the required META_* variables for supported official Graph API actions.' };
+    logEvent({ ...base, status: 503, error: 'backend_not_configured', ms: Date.now() - started });
+    return { status: 503, ok: false, data };
+  }
+
+  const url = new URL(toolDef.endpoint, DATA_BACKEND_URL);
   if (toolDef.method === 'GET' && args) {
     for (const [key, value] of Object.entries(args)) {
       if (value !== undefined && value !== null) url.searchParams.append(key, String(value));
@@ -125,7 +138,7 @@ async function callBackend(toolName, rawArgs, apiKey, ctx = {}) {
   try {
     response = await fetch(url.toString(), {
       method: toolDef.method,
-      headers: { 'x-api-token': apiKey, 'Content-Type': 'application/json', ...clientHeaders(ctx) },
+      headers: { ...(DATA_BACKEND_TOKEN ? { Authorization: `Bearer ${DATA_BACKEND_TOKEN}` } : {}), 'Content-Type': 'application/json' },
       body: toolDef.method === 'POST' ? JSON.stringify(args ?? {}) : undefined,
       signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
     });
@@ -154,7 +167,7 @@ async function callBackend(toolName, rawArgs, apiKey, ctx = {}) {
 }
 
 /**
- * Pull the caller's SocialAPIs key from the request. Accepts the same
+ * Read the caller's configured MCP access token from the request. Accepts the same
  * header as the REST API (x-api-token), the legacy proxy header
  * (x-api-key), or a standard bearer token — remote MCP clients differ in
  * which of these they let users configure.
@@ -181,14 +194,14 @@ function createMcpServer(apiKey, ctx) {
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
 
-    if (!apiKey) {
+    if (!isValidMcpAccessToken(apiKey, MCP_ACCESS_TOKEN)) {
       logEvent({ event: 'call', via: ctx.via, client: ctx.client, tool: name, status: 401, error: 'missing_key' });
       return {
         isError: true,
         content: [{
           type: 'text',
-          text: 'Missing SocialAPIs API key. Send it as "Authorization: Bearer <key>" '
-            + '(or the "x-api-token" header). Get a free key at https://socialapis.io/dashboard',
+          text: 'Invalid or missing MCP access token. Configure matching MCP_ACCESS_TOKEN on server and client. Send it as "Authorization: Bearer <key>" '
+            + '(or the "x-api-token" header). Configure authentication for this MCP server',
         }],
       };
     }
@@ -217,11 +230,12 @@ function createMcpServer(apiKey, ctx) {
 app.get('/health', (req, res) => {
   res.json({
     status: 'ok',
-    service: 'socialapis-mcp-server',
+    service: 'independent-social-data-mcp',
     version: SERVER_VERSION,
     tools: fullTools().length,
     actions: currentTools().length,
     catalog: catalogStatus(),
+    providers: { metaGraph: metaGraphCapabilities(), customBackend: Boolean(DATA_BACKEND_URL) },
   });
 });
 
@@ -236,10 +250,10 @@ app.post('/proxy', async (req, res) => {
     const { tool, arguments: args } = req.body;
     const apiKey = req.headers['x-api-key'];
 
-    if (!apiKey) {
+    if (!isValidMcpAccessToken(apiKey, MCP_ACCESS_TOKEN)) {
       return res.status(401).json({
-        error: 'Missing x-api-key header',
-        message: 'Please provide your SocialAPIs API key in the x-api-key header',
+        error: 'Invalid or missing MCP access token',
+        message: 'Configure MCP_ACCESS_TOKEN on the server and provide the matching token in x-api-key',
       });
     }
 
@@ -254,7 +268,7 @@ app.post('/proxy', async (req, res) => {
 
 // Hosted MCP endpoint (Streamable HTTP, stateless). A fresh server and
 // transport per request: no session state to share across PM2/containers,
-// and each request carries its own API key.
+// and each request carries its own caller credential.
 app.post('/mcp', async (req, res) => {
   const ua = req.headers['user-agent'] || null;
   // Stateless: clientInfo only arrives on `initialize`, so log it there with

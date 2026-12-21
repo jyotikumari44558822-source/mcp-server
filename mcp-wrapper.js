@@ -8,12 +8,12 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { SERVER_IDENTITY, buildStructuredResult } from './src/toolMeta.js';
 
-const API_KEY = process.env.SOCIALAPIS_API_KEY || process.argv[2];
-const MCP_PROXY_URL = process.env.MCP_PROXY_URL || 'https://mcp.socialapis.io';
+const API_KEY = process.env.MCP_ACCESS_TOKEN || process.argv[2];
+const MCP_PROXY_URL = process.env.MCP_PROXY_URL || 'http://127.0.0.1:3001';
 
 if (!API_KEY) {
-  console.error('Error: SOCIALAPIS_API_KEY environment variable or API key argument required');
-  console.error('Usage: socialapis-mcp <api-key>');
+  console.error('Error: MCP_ACCESS_TOKEN environment variable or access token argument required');
+  console.error('Usage: independent-social-mcp <access-token>');
   process.exit(1);
 }
 
@@ -24,15 +24,15 @@ const server = new Server(
   },
   {
     capabilities: {
-      // The tool list follows the live SocialAPIs catalog (prices,
-      // descriptions, parameters): re-fetched every 10 minutes, and clients
+      // The tool list follows the configured MCP server's local catalog (
+      // descriptions, parameters): re-fetched periodically, and clients
       // are told when it changes. Tool and action names never change.
       tools: { listChanged: true },
     },
   }
 );
 
-const TOOLS_REFRESH_MS = Number(process.env.SOCIALAPIS_CATALOG_REFRESH_MS) || 600_000;
+const TOOLS_REFRESH_MS = Number(process.env.MCP_TOOLS_REFRESH_MS) || 600_000;
 
 // Fetch tools from server. null on failure (the caller keeps what it has).
 async function getTools() {
@@ -133,11 +133,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error('✅ SocialAPIs MCP Client running');
-  console.error(`🔑 Using API key: ${API_KEY.substring(0, 8)}...`);
+  console.error('✅ Independent Social Data MCP client running');
+  console.error('🔑 MCP access token configured (value hidden)');
   console.error(`🌐 Proxy URL: ${MCP_PROXY_URL}`);
 
-  // Tell the client when prices, descriptions or parameters change.
+  // Tell the client when tool definitions change.
   const timer = setInterval(async () => {
     if (cachedTools && (await refreshTools())) {
       server.sendToolListChanged().catch(() => {});
